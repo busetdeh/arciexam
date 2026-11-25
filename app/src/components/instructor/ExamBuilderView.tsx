@@ -19,7 +19,7 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
   const existing = examId ? exams.find((e) => e.id === examId) : undefined;
 
   const [id] = useState(
-    existing?.id ?? `ex-${Math.floor(400 + Math.random() * 500)}`
+    () => existing?.id ?? `ex-${Math.floor(400 + Math.random() * 500)}`
   );
   const [title, setTitle] = useState(
     existing?.title ?? "Ujian Baru — Evaluasi Kompetensi"
@@ -30,6 +30,12 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
   const [randomize, setRandomize] = useState(existing?.randomize ?? true);
   const [accessCode, setAccessCode] = useState(
     existing?.accessCode ?? "ARCI-NEW"
+  );
+  const [startsAt, setStartsAt] = useState(
+    existing?.startsAt ? existing.startsAt.slice(0, 16) : ""
+  );
+  const [endsAt, setEndsAt] = useState(
+    existing?.endsAt ? existing.endsAt.slice(0, 16) : ""
   );
   const [questions, setQuestions] = useState<ExamQuestion[]>(
     existing?.questions ?? exams[0].questions.slice(0, 3)
@@ -139,6 +145,8 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
       proctoring,
       randomize,
       accessCode,
+      startsAt: startsAt ? new Date(startsAt).toISOString() : undefined,
+      endsAt: endsAt ? new Date(endsAt).toISOString() : undefined,
       status,
       questions,
     };
@@ -504,6 +512,28 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
                 value={accessCode}
                 onChange={(e) => setAccessCode(e.target.value)}
                 className="w-full px-3.5 py-2 rounded-lg bg-surface-container-low font-mono"
+              />
+            </div>
+            <div>
+              <label className="block font-label-md text-on-surface-variant mb-1">
+                Jadwal Mulai (Opsional)
+              </label>
+              <input
+                type="datetime-local"
+                value={startsAt}
+                onChange={(e) => setStartsAt(e.target.value)}
+                className="w-full px-3.5 py-2 rounded-lg bg-surface-container-low text-xs"
+              />
+            </div>
+            <div>
+              <label className="block font-label-md text-on-surface-variant mb-1">
+                Batas Akhir Jadwal (Opsional)
+              </label>
+              <input
+                type="datetime-local"
+                value={endsAt}
+                onChange={(e) => setEndsAt(e.target.value)}
+                className="w-full px-3.5 py-2 rounded-lg bg-surface-container-low text-xs"
               />
             </div>
             <label className="flex items-center justify-between p-3 rounded-lg bg-surface-container-low cursor-pointer">

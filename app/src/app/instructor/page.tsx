@@ -1,9 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { DashboardShell, type NavItem } from "@/components/DashboardShell";
 import { useAuthUser } from "@/hooks/useAuthUser";
+import {
+  fetchAttemptsFromSupabase,
+  fetchExamsFromSupabase,
+} from "@/lib/supabase/dbSync";
 import { useExamStore } from "@/store/examStore";
 
 const INSTRUCTOR_NAV: NavItem[] = [
@@ -17,13 +21,23 @@ const INSTRUCTOR_NAV: NavItem[] = [
 type ExamStatus = "Semua" | "Published" | "Draft" | "Completed";
 
 export default function InstructorDashboardPage() {
-  const { exams, attempts, addOrUpdateExam } = useExamStore();
+  const { exams, attempts, addOrUpdateExam, setExams, setAttempts } =
+    useExamStore();
   const { profile } = useAuthUser(
     "Agus Salim, S.Pd.",
     "NUPTK: 4532761662 • SMAN 1 Jakarta"
   );
   const [filter, setFilter] = useState<ExamStatus>("Semua");
   const [qtiExported, setQtiExported] = useState(false);
+
+  useEffect(() => {
+    fetchExamsFromSupabase().then((rows) => {
+      if (rows && rows.length > 0) setExams(rows);
+    });
+    fetchAttemptsFromSupabase().then((rows) => {
+      if (rows) setAttempts(rows);
+    });
+  }, [setExams, setAttempts]);
 
   const filtered =
     filter === "Semua" ? exams : exams.filter((e) => e.status === filter);

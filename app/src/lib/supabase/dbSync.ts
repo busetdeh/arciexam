@@ -23,6 +23,8 @@ export async function syncExamToSupabase(exam: ExamItem, userId?: string): Promi
         proctoring: exam.proctoring,
         randomize: exam.randomize,
         access_code: exam.accessCode,
+        starts_at: exam.startsAt || null,
+        ends_at: exam.endsAt || null,
         status: exam.status,
         questions: exam.questions,
         ...(userId ? { created_by: userId } : {}),
@@ -53,6 +55,8 @@ export async function fetchExamsFromSupabase(): Promise<ExamItem[] | null> {
       proctoring: Boolean(r.proctoring),
       randomize: Boolean(r.randomize),
       accessCode: r.access_code ?? "",
+      startsAt: r.starts_at ?? undefined,
+      endsAt: r.ends_at ?? undefined,
       status: r.status as ExamItem["status"],
       questions: Array.isArray(r.questions) ? r.questions : [],
     }));
@@ -237,6 +241,52 @@ const ROLE_MAP_TO_UI: Record<string, ManagedUser["role"]> = {
   proctor: "Pengawas",
   admin: "Admin Institusi",
 };
+
+const ROLE_MAP_TO_DB: Record<ManagedUser["role"], string> = {
+  "Siswa / Mahasiswa": "mahasiswa",
+  "Guru / Dosen": "dosen",
+  Pengawas: "proctor",
+  "Admin Institusi": "admin",
+};
+
+export async function updateManagedUserInSupabase(
+  userId: string,
+  patch: {
+    role?: ManagedUser["role"];
+    status?: ManagedUser["status"];
+    canManageStudents?: boolean;
+  }
+): Promise<boolean> {
+  try {
+    const supabase = getClient();
+    const payload: Record<string, unknown> = {};
+    if (patch.role) payload.role = ROLE_MAP_TO_DB[patch.role];
+    if (patch.status) payload.status = patch.status;
+    if (typeof patch.canManageStudents === "boolean") {
+      payload.can_manage_students = patch.canManageStudents;
+    }
+    const { error } = await supabase
+      .from("profiles")
+      .update(payload)
+      .eq("id", userId);
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+export async function requestRegradeInSupabase(attemptId: string): Promise<boolean> {
+  try {
+    const supabase = getClient();
+    const { error } = await supabase
+      .from("exam_attempts")
+      .update({ regrade_requested: true })
+      .eq("id", attemptId);
+    return !error;
+  } catch {
+    return false;
+  }
+}
 
 export async function fetchManagedUsersFromSupabase(): Promise<ManagedUser[] | null> {
   try {

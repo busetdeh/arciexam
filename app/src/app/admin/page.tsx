@@ -1,9 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { DashboardShell, type NavItem } from "@/components/DashboardShell";
 import { useAuthUser } from "@/hooks/useAuthUser";
+import {
+  fetchAttemptsFromSupabase,
+  fetchExamsFromSupabase,
+  fetchManagedUsersFromSupabase,
+  fetchProctorLogsFromSupabase,
+  updateManagedUserInSupabase,
+} from "@/lib/supabase/dbSync";
 import { type ManagedUser, useExamStore } from "@/store/examStore";
 
 const ADMIN_NAV: NavItem[] = [
@@ -22,7 +29,26 @@ export default function AdminDashboardPage() {
     updateUserRole,
     toggleUserStatus,
     toggleStudentMgmtPermission,
+    setUsers,
+    setExams,
+    setAttempts,
+    setProctorLogs,
   } = useExamStore();
+
+  useEffect(() => {
+    fetchManagedUsersFromSupabase().then((rows) => {
+      if (rows && rows.length > 0) setUsers(rows);
+    });
+    fetchExamsFromSupabase().then((rows) => {
+      if (rows && rows.length > 0) setExams(rows);
+    });
+    fetchAttemptsFromSupabase().then((rows) => {
+      if (rows) setAttempts(rows);
+    });
+    fetchProctorLogsFromSupabase().then((logs) => {
+      if (logs && logs.length > 0) setProctorLogs(logs);
+    });
+  }, [setUsers, setExams, setAttempts, setProctorLogs]);
   const { profile } = useAuthUser(
     "Budi Santoso, M.T.",
     "Superadmin • SMP/SMU/SMK & PT"
@@ -224,12 +250,11 @@ export default function AdminDashboardPage() {
                       <td className="py-3 pr-3">
                         <select
                           value={u.role}
-                          onChange={(e) =>
-                            updateUserRole(
-                              u.id,
-                              e.target.value as ManagedUser["role"]
-                            )
-                          }
+                          onChange={(e) => {
+                            const nextRole = e.target.value as ManagedUser["role"];
+                            updateUserRole(u.id, nextRole);
+                            updateManagedUserInSupabase(u.id, { role: nextRole });
+                          }}
                           className="px-2 py-1 rounded bg-surface-container-low text-xs font-semibold"
                         >
                           <option value="Siswa / Mahasiswa">
@@ -247,7 +272,12 @@ export default function AdminDashboardPage() {
                         {u.role === "Guru / Dosen" ? (
                           <button
                             type="button"
-                            onClick={() => toggleStudentMgmtPermission(u.id)}
+                            onClick={() => {
+                              toggleStudentMgmtPermission(u.id);
+                              updateManagedUserInSupabase(u.id, {
+                                canManageStudents: !u.canManageStudents,
+                              });
+                            }}
                             className={`px-2 py-0.5 rounded text-[11px] font-bold transition-colors ${
                               u.canManageStudents
                                 ? "bg-secondary-fixed text-on-secondary-fixed"
@@ -271,7 +301,12 @@ export default function AdminDashboardPage() {
                       <td className="py-3">
                         <button
                           type="button"
-                          onClick={() => toggleUserStatus(u.id)}
+                          onClick={() => {
+                            toggleUserStatus(u.id);
+                            updateManagedUserInSupabase(u.id, {
+                              status: u.status === "Aktif" ? "Nonaktif" : "Aktif",
+                            });
+                          }}
                           className={`px-2.5 py-0.5 rounded text-xs font-bold ${
                             u.status === "Aktif"
                               ? "bg-tertiary-fixed text-on-tertiary-fixed"

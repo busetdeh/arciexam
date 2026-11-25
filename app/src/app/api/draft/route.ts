@@ -22,11 +22,21 @@ export async function POST(req: NextRequest) {
     const supabase = await createClient();
     const {
       data: { user },
+      error: authError,
     } = await supabase.auth.getUser();
 
-    if (!user) {
-      // Demo mode or unauthenticated: report ok=false silently for DB, client keeps localStorage draft
-      return NextResponse.json({ ok: true, localOnly: true });
+    if (authError || !user) {
+      return NextResponse.json({ ok: false, error: "Unauthenticated" }, { status: 401 });
+    }
+
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("full_name, status")
+      .eq("id", user.id)
+      .maybeSingle();
+
+    if (!profile || profile.status !== "Aktif") {
+      return NextResponse.json({ ok: false, error: "Forbidden" }, { status: 403 });
     }
 
     const { error } = await supabase.from("exam_attempts").upsert(
@@ -34,15 +44,12 @@ export async function POST(req: NextRequest) {
         id: body.attemptId,
         exam_id: body.examId,
         user_id: user.id,
-        student_name:
-          (user.user_metadata?.full_name as string | undefined) ??
-          user.email ??
-          "",
+        student_name: profile.full_name || user.email || "",
         answers: body.answers ?? {},
         score: 0,
         correct_count: 0,
         total_questions: 0,
-        integrity_score: body.integrityScore ?? 100,
+        integrity_score: Math.max(0, Math.min(100, Math.round(body.integrityScore ?? 100))),
         sha256: "DRAFT",
         regrade_requested: false,
       },
@@ -50,10 +57,10 @@ export async function POST(req: NextRequest) {
     );
 
     if (error) {
-      return NextResponse.json({ ok: true, localOnly: true });
+      return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
     }
 
-    return NextResponse.json({ ok: true, localOnly: false });
+    return NextResponse.json({ ok: true });
   } catch {
     return NextResponse.json({ ok: false }, { status: 500 });
   }

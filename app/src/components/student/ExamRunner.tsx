@@ -7,12 +7,15 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useAuthUser } from "@/hooks/useAuthUser";
 import { createClient } from "@/lib/supabase/client";
-import { syncAttemptToSupabase } from "@/lib/supabase/dbSync";
+import {
+  addProctorLogToSupabase,
+  fetchExamsFromSupabase,
+} from "@/lib/supabase/dbSync";
 import { useExamStore } from "@/store/examStore";
 
 export function ExamRunner({ examId }: { examId?: string }) {
   const router = useRouter();
-  const { exams, settings, submitAttempt, recordServerAttempt } = useExamStore();
+  const { exams, setExams, recordServerAttempt } = useExamStore();
   const { profile } = useAuthUser("M. Rayhan Al-Farisi", "Peserta Ujian");
 
   const exam =
@@ -24,7 +27,19 @@ export function ExamRunner({ examId }: { examId?: string }) {
     () => `stu-${Math.random().toString(36).slice(2, 8)}`
   );
   const [currentIdx, setCurrentIdx] = useState(0);
-  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [answers, setAnswers] = useState<Record<string, string>>(() => {
+    if (typeof window === "undefined" || !exam) return {};
+    try {
+      const saved = localStorage.getItem(`arci-draft-${exam.id}`);
+      if (saved) {
+        const parsed = JSON.parse(saved) as Record<string, string>;
+        if (parsed && typeof parsed === "object") return parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return {};
+  });
   const [flagged, setFlagged] = useState<Record<string, boolean>>({});
   const [secondsLeft, setSecondsLeft] = useState(
     (exam?.durationMinutes ?? 90) * 60
@@ -35,9 +50,8 @@ export function ExamRunner({ examId }: { examId?: string }) {
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const attemptIdRef = useRef(
-    `att-draft-${exam?.id ?? "ex"}-${Date.now().toString(36)}`
-  );
+  const [accessCodeInput, setAccessCodeInput] = useState("");
+  const attemptIdRef = useRef("");
 
   // Live Proctoring states
   const [integrity, setIntegrity] = useState(100);
@@ -50,19 +64,17 @@ export function ExamRunner({ examId }: { examId?: string }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const channelRef = useRef<RealtimeChannel | null>(null);
 
-  // Restore local draft on mount
+  // Fetch latest exams from Supabase on mount
   useEffect(() => {
-    if (!exam) return;
-    try {
-      const saved = localStorage.getItem(`arci-draft-${exam.id}`);
-      if (saved) {
-        const parsed = JSON.parse(saved) as Record<string, string>;
-        if (parsed && typeof parsed === "object") {
-          setAnswers(parsed);
-        }
-      }
-    } catch {
-      // ignore
+    fetchExamsFromSupabase().then((rows) => {
+      if (rows && rows.length > 0) setExams(rows);
+    });
+  }, [setExams]);
+
+  // Initialize stable draft attempt ID
+  useEffect(() => {
+    if (!attemptIdRef.current) {
+      attemptIdRef.current = `att-draft-${exam?.id ?? "ex"}-${Date.now().toString(36)}`;
     }
   }, [exam?.id]);
 
@@ -257,9 +269,38 @@ export function ExamRunner({ examId }: { examId?: string }) {
         event: "snapshot",
         payload: { sessionId, image: dataUrl },
       }).catch(() => {});
+
+      // AI Proctoring: camera obstruction / low-luminance detection
+      try {
+        const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        let totalLum = 0;
+        for (let i = 0; i < pixels.length; i += 16) {
+          totalLum += 0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2];
+        }
+        const avgLum = totalLum / (pixels.length / 16);
+        if (avgLum < 15) {
+          const msg = "Kamera tertutup atau pencahayaan terlalu gelap";
+          setIntegrity((v) => Math.max(0, v - 5));
+          setLastAlert(msg);
+          ch.send({
+            type: "broadcast",
+            event: "anomaly",
+            payload: { sessionId, name: profile.fullName, message: msg },
+          }).catch(() => {});
+          addProctorLogToSupabase({
+            examId: exam?.id,
+            studentId: profile.isDemo ? undefined : profile.id,
+            studentName: profile.fullName,
+            eventType: "ai_alert",
+            message: msg,
+          });
+        }
+      } catch {
+        // ignore canvas pixel access errors
+      }
     }, 4000);
     return () => clearInterval(interval);
-  }, [cameraActive, sessionId]);
+  }, [cameraActive, sessionId, exam?.id, profile.fullName, profile.id, profile.isDemo]);
 
   // Tab switch / visibility anomaly detection
   useEffect(() => {
@@ -279,12 +320,19 @@ export function ExamRunner({ examId }: { examId?: string }) {
             },
           })
           .catch(() => {});
+        addProctorLogToSupabase({
+          examId: exam?.id,
+          studentId: profile.isDemo ? undefined : profile.id,
+          studentName: profile.fullName,
+          eventType: "tab_switch",
+          message: msg,
+        });
       }
     }
     document.addEventListener("visibilitychange", handleVisibility);
     return () =>
       document.removeEventListener("visibilitychange", handleVisibility);
-  }, [sessionId, profile.fullName]);
+  }, [sessionId, exam?.id, profile.fullName, profile.id, profile.isDemo]);
 
   if (!exam || exam.questions.length === 0) {
     return (
@@ -334,67 +382,53 @@ export function ExamRunner({ examId }: { examId?: string }) {
         body: JSON.stringify({
           examId: exam.id,
           answers,
-          accessCode: exam.accessCode,
+          accessCode: accessCodeInput.trim() || undefined,
           integrityScore: integrity,
-          lmsWebhook: settings.lmsWebhook,
-          fallbackQuestions: exam.questions,
-          fallbackTitle: exam.title,
         }),
       });
 
-      if (res.ok) {
-        const data = (await res.json()) as {
-          attemptId: string;
-          score: number;
-          correctCount: number;
-          totalQuestions: number;
-          sha256: string;
-          studentName: string;
-          submittedAt: string;
-        };
-        recordServerAttempt({
-          id: data.attemptId,
-          examId: exam.id,
-          examTitle: exam.title,
-          studentName: profile.fullName || data.studentName,
-          submittedAt: data.submittedAt,
-          answers,
-          score: data.score,
-          correctCount: data.correctCount,
-          totalQuestions: data.totalQuestions,
-          integrityScore: integrity,
-          sha256: data.sha256,
-          regradeRequested: false,
-        });
-        setSubmitted(true);
-        try {
-          localStorage.removeItem(`arci-draft-${exam.id}`);
-        } catch {
-          // ignore
-        }
-        router.push(`/student/results/${data.attemptId}`);
-        return;
-      }
+      const data = (await res.json()) as {
+        error?: string;
+        attemptId?: string;
+        score?: number;
+        correctCount?: number;
+        totalQuestions?: number;
+        sha256?: string;
+        studentName?: string;
+        submittedAt?: string;
+      };
 
-      if (res.status === 403 || res.status === 409) {
-        const errData = (await res.json()) as { error?: string };
-        setSubmitError(errData.error ?? "Pengumpulan ujian ditolak server.");
+      if (!res.ok || !data.attemptId) {
+        setSubmitError(data.error ?? "Pengumpulan ujian ditolak oleh server.");
         setSubmitting(false);
         return;
       }
-    } catch {
-      // fall through to local store fallback
-    }
 
-    const attempt = submitAttempt(exam.id, profile.fullName, answers);
-    await syncAttemptToSupabase(attempt);
-    setSubmitted(true);
-    try {
-      localStorage.removeItem(`arci-draft-${exam.id}`);
+      recordServerAttempt({
+        id: data.attemptId,
+        examId: exam.id,
+        examTitle: exam.title,
+        studentName: profile.fullName || data.studentName || "Peserta",
+        submittedAt: data.submittedAt ?? new Date().toLocaleString("id-ID"),
+        answers,
+        score: data.score ?? 0,
+        correctCount: data.correctCount ?? 0,
+        totalQuestions: data.totalQuestions ?? exam.questions.length,
+        integrityScore: integrity,
+        sha256: data.sha256 ?? "",
+        regradeRequested: false,
+      });
+      setSubmitted(true);
+      try {
+        localStorage.removeItem(`arci-draft-${exam.id}`);
+      } catch {
+        // ignore
+      }
+      router.push(`/student/results/${data.attemptId}`);
     } catch {
-      // ignore
+      setSubmitError("Gagal menghubungi server penilaian. Periksa koneksi Anda.");
+      setSubmitting(false);
     }
-    router.push(`/student/results/${attempt.id}`);
   }
 
   return (
@@ -724,6 +758,20 @@ export function ExamRunner({ examId }: { examId?: string }) {
               </strong>
               . Setelah dikumpulkan, nilai &amp; segel integritas SHA-256 akan dihitung di server.
             </p>
+            {exam.accessCode && (
+              <div>
+                <label className="block text-xs font-bold text-primary mb-1">
+                  Masukkan Kode Akses Ujian
+                </label>
+                <input
+                  type="text"
+                  value={accessCodeInput}
+                  onChange={(e) => setAccessCodeInput(e.target.value)}
+                  placeholder="Contoh: ARCI-2026"
+                  className="w-full px-3.5 py-2 rounded-lg bg-surface-container-low font-mono text-sm focus:outline-none focus:ring-2 focus:ring-secondary"
+                />
+              </div>
+            )}
             {submitError && (
               <div className="p-3 rounded-lg bg-error-container text-on-error-container text-xs font-semibold">
                 {submitError}

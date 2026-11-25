@@ -4,6 +4,10 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { DashboardShell, type NavItem } from "@/components/DashboardShell";
 import { useAuthUser } from "@/hooks/useAuthUser";
+import {
+  fetchAttemptsFromSupabase,
+  fetchExamsFromSupabase,
+} from "@/lib/supabase/dbSync";
 import { useExamStore } from "@/store/examStore";
 
 const STUDENT_NAV: NavItem[] = [
@@ -13,19 +17,27 @@ const STUDENT_NAV: NavItem[] = [
 ];
 
 export default function StudentDashboardPage() {
-  const { exams, attempts } = useExamStore();
+  const { exams, attempts, setExams, setAttempts } = useExamStore();
   const { profile, supabase } = useAuthUser(
     "M. Rayhan Al-Farisi",
     "NISN: 0084521099 • SMP/SMU/PT"
   );
 
-  const [fullName, setFullName] = useState(profile.fullName);
+  const [fullNameDraft, setFullNameDraft] = useState<string | null>(null);
+  const fullName = fullNameDraft ?? profile.fullName;
+  const setFullName = (val: string) => setFullNameDraft(val);
   const [newPassword, setNewPassword] = useState("");
   const [profileMsg, setProfileMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    setFullName(profile.fullName);
-  }, [profile.fullName]);
+    if (profile.isDemo || !profile.id || profile.id === "unauthenticated") return;
+    fetchExamsFromSupabase().then((rows) => {
+      if (rows && rows.length > 0) setExams(rows);
+    });
+    fetchAttemptsFromSupabase(profile.id).then((rows) => {
+      if (rows) setAttempts(rows);
+    });
+  }, [profile.id, profile.isDemo, setExams, setAttempts]);
 
   const publishedExams = exams.filter((e) => e.status === "Published");
   const primaryExam = publishedExams[0] ?? exams[0];

@@ -32,10 +32,10 @@ export default function InstructorStudentsPage() {
       u.name.toLowerCase() === profile.fullName.toLowerCase()
   );
 
-  // Default fallback demo teacher (Agus Salim) or any user with canManageStudents === true
   const hasPermission =
-    currentRecord?.canManageStudents ??
-    (profile.email === "demo@arci.id" || profile.role === "admin");
+    profile.role === "admin" ||
+    profile.canManageStudents ||
+    Boolean(currentRecord?.canManageStudents);
 
   const students = users.filter((u) => {
     if (u.role !== "Siswa / Mahasiswa") return false;

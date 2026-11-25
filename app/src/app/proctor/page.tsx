@@ -6,6 +6,10 @@ import { useEffect, useRef, useState } from "react";
 import { DashboardShell, type NavItem } from "@/components/DashboardShell";
 import { useAuthUser } from "@/hooks/useAuthUser";
 import { createClient } from "@/lib/supabase/client";
+import {
+  addProctorLogToSupabase,
+  fetchProctorLogsFromSupabase,
+} from "@/lib/supabase/dbSync";
 import { useExamStore } from "@/store/examStore";
 
 const PROCTOR_NAV: NavItem[] = [
@@ -30,8 +34,14 @@ interface LiveStudentPresence {
 }
 
 export default function ProctorConsolePage() {
-  const { streams, proctorLogs, warnStream, togglePauseStream, addProctorLog } =
-    useExamStore();
+  const {
+    streams,
+    proctorLogs,
+    warnStream,
+    togglePauseStream,
+    addProctorLog,
+    setProctorLogs,
+  } = useExamStore();
   const { profile } = useAuthUser(
     "Hendra Wijaya, S.Kom.",
     "Lisensi Pengawas: PRC-8842"
@@ -45,6 +55,12 @@ export default function ProctorConsolePage() {
   const [chatTarget, setChatTarget] = useState("");
   const [chatMsg, setChatMsg] = useState("");
   const channelRef = useRef<RealtimeChannel | null>(null);
+
+  useEffect(() => {
+    fetchProctorLogsFromSupabase().then((logs) => {
+      if (logs && logs.length > 0) setProctorLogs(logs);
+    });
+  }, [setProctorLogs]);
 
   useEffect(() => {
     const supabase = createClient();
@@ -109,19 +125,34 @@ export default function ProctorConsolePage() {
 
     const time = new Date().toLocaleTimeString("id-ID", { hour12: false });
     if (type === "warn") {
-      addProctorLog(
-        `${time} — [LIVE] Peringatan dikirim ke ${targetName} (${targetId}).`
-      );
+      const msg = `[LIVE] Peringatan dikirim ke ${targetName} (${targetId}).`;
+      addProctorLog(`${time} — ${msg}`);
+      addProctorLogToSupabase({
+        studentName: targetName,
+        eventType: "warn",
+        message: msg,
+        proctorId: profile.isDemo ? undefined : profile.id,
+      });
     } else if (type === "pause") {
-      addProctorLog(
-        `${time} — [LIVE] Sesi ${targetName} ${
-          extra?.paused ? "dijeda" : "dilanjutkan"
-        }.`
-      );
+      const msg = `[LIVE] Sesi ${targetName} ${
+        extra?.paused ? "dijeda" : "dilanjutkan"
+      }.`;
+      addProctorLog(`${time} — ${msg}`);
+      addProctorLogToSupabase({
+        studentName: targetName,
+        eventType: extra?.paused ? "pause" : "resume",
+        message: msg,
+        proctorId: profile.isDemo ? undefined : profile.id,
+      });
     } else if (type === "message" && extra?.text) {
-      addProctorLog(
-        `${time} — [LIVE] Pesan ke ${targetName}: "${extra.text}"`
-      );
+      const msg = `[LIVE] Pesan ke ${targetName}: "${extra.text}"`;
+      addProctorLog(`${time} — ${msg}`);
+      addProctorLogToSupabase({
+        studentName: targetName,
+        eventType: "message",
+        message: msg,
+        proctorId: profile.isDemo ? undefined : profile.id,
+      });
     }
   }
 

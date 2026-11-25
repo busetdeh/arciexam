@@ -11,6 +11,7 @@ export interface AuthProfile {
   fullName: string;
   role: string;
   institution: string;
+  canManageStudents: boolean;
   isDemo: boolean;
 }
 
@@ -19,46 +20,68 @@ const DEMO_STORAGE_KEY = "arci-active-demo-account";
 export function setActiveDemoAccount(account: DummyAccount) {
   if (typeof window !== "undefined") {
     localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(account));
-    document.cookie = `arci-demo-role=${encodeURIComponent(account.role)}; path=/; max-age=${60 * 60 * 24}; SameSite=Lax`;
   }
 }
 
 export function clearActiveDemoAccount() {
   if (typeof window !== "undefined") {
     localStorage.removeItem(DEMO_STORAGE_KEY);
-    document.cookie = "arci-demo-role=; path=/; max-age=0; SameSite=Lax";
   }
 }
 
 export function useAuthUser(fallbackName: string, fallbackMeta: string) {
   const [supabase] = useState(() => createClient());
   const [user, setUser] = useState<User | null>(null);
-  const [demoAccount, setDemoAccount] = useState<DummyAccount | null>(null);
+  const [dbProfile, setDbProfile] = useState<{
+    full_name: string;
+    role: string;
+    institution: string;
+    can_manage_students: boolean;
+  } | null>(null);
+  const [demoAccount, setDemoAccount] = useState<DummyAccount | null>(() => {
+    if (typeof window === "undefined") return null;
+    try {
+      const saved = localStorage.getItem(DEMO_STORAGE_KEY);
+      if (saved) return JSON.parse(saved) as DummyAccount;
+    } catch {
+      // ignore invalid JSON
+    }
+    return null;
+  });
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let active = true;
 
-    try {
-      const saved = localStorage.getItem(DEMO_STORAGE_KEY);
-      if (saved) {
-        setDemoAccount(JSON.parse(saved) as DummyAccount);
+    async function loadUserAndProfile() {
+      const { data } = await supabase.auth.getUser();
+      if (!active) return;
+      const authUser = data.user ?? null;
+      setUser(authUser);
+
+      if (authUser) {
+        const { data: row } = await supabase
+          .from("profiles")
+          .select("full_name, role, institution, can_manage_students")
+          .eq("id", authUser.id)
+          .maybeSingle();
+        if (active && row) {
+          setDbProfile(row);
+        }
       }
-    } catch {
-      // ignore invalid JSON
+      if (active) setLoading(false);
     }
 
-    supabase.auth.getUser().then(({ data }) => {
-      if (!active) return;
-      setUser(data.user ?? null);
-      setLoading(false);
-    });
+    loadUserAndProfile();
 
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
       if (!active) return;
       setUser(session?.user ?? null);
+      if (!session?.user) {
+        setDbProfile(null);
+      }
     });
 
     return () => {
@@ -72,13 +95,12 @@ export function useAuthUser(fallbackName: string, fallbackMeta: string) {
         id: user.id,
         email: user.email ?? "",
         fullName:
-          (user.user_metadata?.full_name as string | undefined) ||
+          dbProfile?.full_name ||
           user.email?.split("@")[0] ||
           fallbackName,
-        role: (user.user_metadata?.role as string | undefined) || "mahasiswa",
-        institution:
-          (user.user_metadata?.institution as string | undefined) ||
-          fallbackMeta,
+        role: dbProfile?.role || "mahasiswa",
+        institution: dbProfile?.institution || fallbackMeta,
+        canManageStudents: Boolean(dbProfile?.can_manage_students),
         isDemo: false,
       }
     : demoAccount
@@ -88,20 +110,24 @@ export function useAuthUser(fallbackName: string, fallbackMeta: string) {
         fullName: demoAccount.name,
         role: demoAccount.role,
         institution: `${demoAccount.unit} • ${demoAccount.identifier}`,
+        canManageStudents:
+          demoAccount.role === "admin" || demoAccount.id === "guru-sma",
         isDemo: true,
       }
     : {
-        id: "demo-user",
-        email: "demo@arci.id",
+        id: "unauthenticated",
+        email: "",
         fullName: fallbackName,
-        role: "demo",
+        role: "",
         institution: fallbackMeta,
+        canManageStudents: false,
         isDemo: true,
       };
 
   async function signOut() {
     clearActiveDemoAccount();
     setDemoAccount(null);
+    setDbProfile(null);
     await supabase.auth.signOut();
     setUser(null);
   }

@@ -30,6 +30,8 @@ export interface ExamItem {
   proctoring: boolean;
   randomize: boolean;
   accessCode: string;
+  startsAt?: string;
+  endsAt?: string;
   status: "Published" | "Draft" | "Completed";
   questions: ExamQuestion[];
 }

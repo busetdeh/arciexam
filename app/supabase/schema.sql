@@ -29,6 +29,8 @@ create table if not exists public.exams (
   proctoring boolean not null default true,
   randomize boolean not null default true,
   access_code text default '',
+  starts_at timestamptz,
+  ends_at timestamptz,
   status text not null default 'Draft'
     check (status in ('Draft', 'Published', 'Completed')),
   questions jsonb not null default '[]'::jsonb,
@@ -51,6 +53,10 @@ create table if not exists public.exam_attempts (
   regrade_requested boolean not null default false,
   submitted_at timestamptz default now()
 );
+
+create unique index if not exists idx_unique_final_attempt
+  on public.exam_attempts (exam_id, user_id)
+  where sha256 <> 'DRAFT';
 
 create table if not exists public.proctor_logs (
   id uuid primary key default gen_random_uuid(),
@@ -207,6 +213,10 @@ create policy "logs_proctor_all" on public.proctor_logs
 drop policy if exists "logs_student_own" on public.proctor_logs;
 create policy "logs_student_own" on public.proctor_logs
   for select using (auth.uid() = student_id);
+
+drop policy if exists "logs_student_insert_own" on public.proctor_logs;
+create policy "logs_student_insert_own" on public.proctor_logs
+  for insert with check (auth.uid() = student_id);
 
 -- SYSTEM SETTINGS
 drop policy if exists "settings_admin_all" on public.system_settings;

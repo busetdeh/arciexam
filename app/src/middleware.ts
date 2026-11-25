@@ -52,36 +52,48 @@ export async function middleware(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  const demoRoleCookie = request.cookies.get("arci-demo-role")?.value ?? null;
-  const isAuthenticated = Boolean(user) || Boolean(demoRoleCookie);
-  const role: string =
-    (user?.user_metadata?.role as string | undefined) ??
-    demoRoleCookie ??
-    "";
-
   const isStudentRoute = matchesRoute(pathname, STUDENT_ROUTES);
   const isStaffRoute = matchesRoute(pathname, STAFF_ROUTES);
 
+  if (!isStudentRoute && !isStaffRoute) {
+    return response;
+  }
+
+  if (!user) {
+    const loginPath = isStudentRoute ? "/login" : "/staff/login";
+    const redirectUrl = new URL(loginPath, request.url);
+    redirectUrl.searchParams.set("next", pathname);
+    return NextResponse.redirect(redirectUrl);
+  }
+
+  // Strictly read role & status from DB profiles table (never trust cookies or user_metadata)
+  const { data: profile, error: profileError } = await supabase
+    .from("profiles")
+    .select("role, status")
+    .eq("id", user.id)
+    .maybeSingle();
+
+  if (profileError || !profile || profile.status !== "Aktif") {
+    const loginPath = isStudentRoute ? "/login" : "/staff/login";
+    return NextResponse.redirect(
+      new URL(`${loginPath}?error=unauthorized`, request.url)
+    );
+  }
+
+  const role = profile.role;
+
   if (isStudentRoute) {
-    if (!isAuthenticated) {
-      const loginUrl = new URL("/login", request.url);
-      loginUrl.searchParams.set("next", pathname);
-      return NextResponse.redirect(loginUrl);
-    }
     if (["dosen", "proctor", "admin"].includes(role)) {
       return NextResponse.redirect(
         new URL(getDefaultRouteForRole(role), request.url)
       );
     }
+    if (role !== "mahasiswa") {
+      return NextResponse.redirect(new URL("/login?error=unauthorized", request.url));
+    }
   }
 
   if (isStaffRoute) {
-    if (!isAuthenticated) {
-      const staffLoginUrl = new URL("/staff/login", request.url);
-      staffLoginUrl.searchParams.set("next", pathname);
-      return NextResponse.redirect(staffLoginUrl);
-    }
-
     if (pathname.startsWith("/admin") && role !== "admin") {
       return NextResponse.redirect(
         new URL("/staff/login?error=unauthorized", request.url)

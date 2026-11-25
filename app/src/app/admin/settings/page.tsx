@@ -1,7 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { DashboardShell, type NavItem } from "@/components/DashboardShell";
+import { useAuthUser } from "@/hooks/useAuthUser";
+import {
+  fetchSettingsFromSupabase,
+  upsertSettingsToSupabase,
+} from "@/lib/supabase/dbSync";
 import { useExamStore } from "@/store/examStore";
 
 const ADMIN_NAV: NavItem[] = [
@@ -12,7 +17,51 @@ const ADMIN_NAV: NavItem[] = [
 
 export default function AdminSettingsPage() {
   const { settings, updateSettings } = useExamStore();
+  const { profile } = useAuthUser(
+    "Budi Santoso, M.T.",
+    "Superadmin • SMP/SMU/SMK & PT"
+  );
   const [saved, setSaved] = useState(false);
+  const [webhookError, setWebhookError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (profile.isDemo || !profile.id || profile.id === "unauthenticated") return;
+    fetchSettingsFromSupabase(profile.id).then((remote) => {
+      if (remote) updateSettings(remote);
+    });
+  }, [profile.id, profile.isDemo, updateSettings]);
+
+  async function handleSaveSettings(e: React.FormEvent) {
+    e.preventDefault();
+    setWebhookError(null);
+    const hook = settings.lmsWebhook.trim();
+    if (hook) {
+      try {
+        const u = new URL(hook);
+        const h = u.hostname.toLowerCase();
+        if (
+          u.protocol !== "https:" ||
+          h === "localhost" ||
+          h.endsWith(".local") ||
+          h.endsWith(".internal") ||
+          /^127\.|^10\.|^192\.168\.|^169\.254\./.test(h)
+        ) {
+          setWebhookError(
+            "LMS Webhook wajib menggunakan HTTPS publik (bukan localhost/IP privat)."
+          );
+          return;
+        }
+      } catch {
+        setWebhookError("Format URL LMS Webhook tidak valid.");
+        return;
+      }
+    }
+    if (!profile.isDemo && profile.id !== "unauthenticated") {
+      await upsertSettingsToSupabase(profile.id, settings);
+    }
+    setSaved(true);
+    setTimeout(() => setSaved(false), 2500);
+  }
 
   return (
     <DashboardShell
@@ -40,11 +89,7 @@ export default function AdminSettingsPage() {
 
         <form
           className="grid grid-cols-1 lg:grid-cols-2 gap-6"
-          onSubmit={(e) => {
-            e.preventDefault();
-            setSaved(true);
-            setTimeout(() => setSaved(false), 2500);
-          }}
+          onSubmit={handleSaveSettings}
         >
           {/* Proctoring AI */}
           <section className="bg-surface-container-lowest rounded-xl p-6 shadow-sm border border-outline-variant/20 space-y-4">
@@ -181,9 +226,14 @@ export default function AdminSettingsPage() {
               type="url"
               value={settings.lmsWebhook}
               onChange={(e) => updateSettings({ lmsWebhook: e.target.value })}
-              placeholder="LMS Exam Results Webhook URL"
+              placeholder="https://lms.sekolah.sch.id/api/arci-webhook"
               className="w-full px-3.5 py-2 rounded-lg bg-surface-container-low text-sm"
             />
+            {webhookError && (
+              <p className="text-xs font-semibold text-error">
+                {webhookError}
+              </p>
+            )}
           </section>
 
           <div className="lg:col-span-2 flex justify-end">

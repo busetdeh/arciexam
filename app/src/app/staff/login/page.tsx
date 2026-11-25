@@ -70,15 +70,13 @@ function StaffLoginContent() {
   const [signupPassword, setSignupPassword] = useState("");
 
   const [loading, setLoading] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(() =>
+    searchParams.get("error") === "unauthorized"
+      ? "Akses ditolak: peran akun Anda tidak memiliki izin ke halaman tersebut."
+      : null
+  );
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [countdown, setCountdown] = useState(48);
-
-  useEffect(() => {
-    if (searchParams.get("error") === "unauthorized") {
-      setErrorMsg("Akses ditolak: peran akun Anda tidak memiliki izin ke halaman tersebut.");
-    }
-  }, [searchParams]);
 
   useEffect(() => {
     const timer = setInterval(() => {

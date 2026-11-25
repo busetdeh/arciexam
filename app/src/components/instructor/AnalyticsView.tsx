@@ -2,6 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { DashboardShell, type NavItem } from "@/components/DashboardShell";
+import {
+  fetchAttemptsFromSupabase,
+  fetchExamsFromSupabase,
+} from "@/lib/supabase/dbSync";
 import { useExamStore } from "@/store/examStore";
 
 const INSTRUCTOR_NAV: NavItem[] = [
@@ -23,20 +27,29 @@ const DEFAULT_WIDGETS: { id: WidgetId; label: string; visible: boolean }[] = [
 const LAYOUT_KEY = "arci-analytics-widget-layout";
 
 export function AnalyticsView({ examId }: { examId?: string }) {
-  const { exams, attempts } = useExamStore();
+  const { exams, attempts, setExams, setAttempts } = useExamStore();
   const [selectedId, setSelectedId] = useState(examId ?? exams[0]?.id ?? "");
   const [exportMsg, setExportMsg] = useState<string | null>(null);
   const [customizeMode, setCustomizeMode] = useState(false);
-  const [widgets, setWidgets] = useState(DEFAULT_WIDGETS);
-
-  useEffect(() => {
+  const [widgets, setWidgets] = useState(() => {
+    if (typeof window === "undefined") return DEFAULT_WIDGETS;
     try {
       const saved = localStorage.getItem(LAYOUT_KEY);
-      if (saved) setWidgets(JSON.parse(saved));
+      if (saved) return JSON.parse(saved) as typeof DEFAULT_WIDGETS;
     } catch {
       // ignore
     }
-  }, []);
+    return DEFAULT_WIDGETS;
+  });
+
+  useEffect(() => {
+    fetchExamsFromSupabase().then((rows) => {
+      if (rows && rows.length > 0) setExams(rows);
+    });
+    fetchAttemptsFromSupabase().then((rows) => {
+      if (rows) setAttempts(rows);
+    });
+  }, [setExams, setAttempts]);
 
   function saveLayout(next = widgets) {
     setWidgets(next);
