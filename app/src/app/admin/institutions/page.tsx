@@ -27,6 +27,8 @@ export default function AdminInstitutionsPage() {
   const [institutions, setInstitutions] = useState<InstitutionRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [tableMissing, setTableMissing] = useState(false);
+  const [canMultiSchool, setCanMultiSchool] = useState(false);
+  const [activePlan, setActivePlan] = useState<string>("");
   const [query, setQuery] = useState("");
   const [levelFilter, setLevelFilter] = useState("Semua");
 
@@ -60,9 +62,13 @@ export default function AdminInstitutionsPage() {
         (data: {
           institutions?: InstitutionRow[];
           tableMissing?: boolean;
+          canMultiSchool?: boolean;
+          activePlan?: string;
         }) => {
           if (!active) return;
           setTableMissing(Boolean(data.tableMissing));
+          setCanMultiSchool(Boolean(data.canMultiSchool));
+          setActivePlan(data.activePlan ?? "");
           if (Array.isArray(data.institutions)) {
             setInstitutions(data.institutions);
           }
@@ -244,15 +250,16 @@ export default function AdminInstitutionsPage() {
               Manajemen Sekolah, Kampus &amp; Admin Institusi
             </h1>
             <p className="font-body-md text-on-surface-variant">
-              Tambah, edit, atau nonaktifkan sekolah/kampus baru sekaligus
-              membuat akun Admin Sekolah terkait.
+              {canMultiSchool
+                ? "Tambah, edit, atau nonaktifkan sekolah/kampus baru sekaligus membuat akun Admin Sekolah terkait."
+                : "Kelola data sekolah, siswa, guru, dan operator untuk institusi Anda."}
             </p>
           </div>
           <Link
             href="/admin"
             className="px-4 py-2 rounded-lg bg-surface-container hover:bg-surface-container-high text-primary text-xs font-bold"
           >
-            ← Kembali ke Dasbor Admin
+            ← Kembali ke Dasbor
           </Link>
         </div>
 
@@ -276,7 +283,29 @@ export default function AdminInstitutionsPage() {
           </div>
         )}
 
-        {/* Create Institution + Optional School Admin */}
+        {/* Create Institution + Optional School Admin (Only Root Owner or Enterprise Multi-School) */}
+        {!loading && !canMultiSchool && (
+          <section className="bg-surface-container-lowest rounded-xl p-5 shadow-sm border border-outline-variant/20 flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <span className="px-2.5 py-0.5 rounded bg-secondary-fixed text-on-secondary-fixed text-[11px] font-bold">
+                  Paket Aktif: {activePlan || "Standar"}
+                </span>
+                <span className="text-xs font-semibold text-primary">
+                  Mode Sekolah Tunggal
+                </span>
+              </div>
+              <p className="text-xs text-on-surface-variant">
+                Penambahan sekolah baru (Multi-School) hanya tersedia untuk akun{" "}
+                <strong>Paket Enterprise</strong>. Klik{" "}
+                <strong>Detail &amp; Siswa</strong> di bawah untuk mengelola
+                siswa, guru, pengawas, dan operator sekolah Anda.
+              </p>
+            </div>
+          </section>
+        )}
+
+        {canMultiSchool && (
         <section className="bg-surface-container-lowest rounded-xl p-6 shadow-sm border border-outline-variant/20 space-y-4">
           <h2 className="font-headline-sm text-primary font-bold">
             Daftarkan Sekolah / Institusi Baru
@@ -387,6 +416,7 @@ export default function AdminInstitutionsPage() {
             </div>
           </form>
         </section>
+        )}
 
         {/* Institution Directory */}
         <section className="bg-surface-container-lowest rounded-xl p-6 shadow-sm border border-outline-variant/20 space-y-4">

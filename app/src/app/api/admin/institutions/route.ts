@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isRootOwner } from "@/app/admin/nav";
 import { verifySameOrigin } from "@/lib/security/csrf";
 import { createAdminClient } from "@/lib/supabase/adminServer";
 import { createClient } from "@/lib/supabase/server";
@@ -28,7 +29,7 @@ async function authorizeAdmin(req: NextRequest, checkOrigin: boolean) {
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("role, status")
+    .select("role, status, email, institution")
     .eq("id", user.id)
     .maybeSingle();
 
@@ -41,14 +42,61 @@ async function authorizeAdmin(req: NextRequest, checkOrigin: boolean) {
     };
   }
 
-  return { user, supabase };
+  return { user, supabase, profile };
+}
+
+async function checkMultiSchoolAccess(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  profile: { email?: string | null; institution?: string | null }
+) {
+  if (isRootOwner({ email: profile.email ?? "", institution: profile.institution ?? "" })) {
+    return {
+      isOwner: true,
+      canMultiSchool: true,
+      activePlan: "Root / Owner",
+      ownInstitution: null as string | null,
+    };
+  }
+
+  const rawInst = (profile.institution ?? "").trim();
+  const baseSchool = rawInst.replace(/\s*\([^)]+\)\s*$/, "").trim();
+
+  let activePlan = "Belum Ada Paket Aktif";
+  let canMultiSchool = false;
+
+  if (baseSchool) {
+    const { data: invoices } = await supabase
+      .from("invoices")
+      .select("plan_name, status, created_at")
+      .ilike("institution_name", `%${baseSchool}%`)
+      .order("created_at", { ascending: false })
+      .limit(10);
+
+    const validInvoices = (invoices ?? []).filter(
+      (inv) => inv.status !== "Dibatalkan"
+    );
+    if (validInvoices.length > 0) {
+      activePlan = validInvoices[0].plan_name;
+      canMultiSchool = validInvoices.some((inv) =>
+        (inv.plan_name ?? "").toLowerCase().includes("enterprise")
+      );
+    }
+  }
+
+  return {
+    isOwner: false,
+    canMultiSchool,
+    activePlan,
+    ownInstitution: baseSchool || null,
+  };
 }
 
 export async function GET(req: NextRequest) {
   try {
     const auth = await authorizeAdmin(req, false);
     if ("error" in auth && auth.error) return auth.error;
-    const { supabase } = auth;
+    const { supabase, profile } = auth;
+    const access = await checkMultiSchoolAccess(supabase, profile);
 
     const detailId = req.nextUrl.searchParams.get("id")?.trim();
     if (detailId) {
@@ -62,6 +110,20 @@ export async function GET(req: NextRequest) {
         return NextResponse.json(
           { error: instErr?.message ?? "Sekolah tidak ditemukan" },
           { status: 404 }
+        );
+      }
+
+      if (
+        !access.canMultiSchool &&
+        access.ownInstitution &&
+        !institution.name.toLowerCase().includes(access.ownInstitution.toLowerCase())
+      ) {
+        return NextResponse.json(
+          {
+            error:
+              "Akses ditolak: Operator non-Enterprise hanya dapat mengelola sekolahnya sendiri.",
+          },
+          { status: 403 }
         );
       }
 
@@ -104,10 +166,16 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    const { data, error } = await supabase
+    let query = supabase
       .from("institutions")
       .select("*")
       .order("created_at", { ascending: false });
+
+    if (!access.canMultiSchool && access.ownInstitution) {
+      query = query.ilike("name", `%${access.ownInstitution}%`);
+    }
+
+    const { data, error } = await query;
 
     if (error) {
       const tableMissing =
@@ -119,7 +187,12 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    return NextResponse.json({ institutions: data ?? [] });
+    return NextResponse.json({
+      institutions: data ?? [],
+      isOwner: access.isOwner,
+      canMultiSchool: access.canMultiSchool,
+      activePlan: access.activePlan,
+    });
   } catch {
     return NextResponse.json(
       { error: "Gagal memuat daftar sekolah" },
@@ -132,7 +205,17 @@ export async function POST(req: NextRequest) {
   try {
     const auth = await authorizeAdmin(req, true);
     if ("error" in auth && auth.error) return auth.error;
-    const { user, supabase } = auth;
+    const { user, supabase, profile } = auth;
+
+    const access = await checkMultiSchoolAccess(supabase, profile);
+    if (!access.canMultiSchool) {
+      return NextResponse.json(
+        {
+          error: `Paket saat ini (${access.activePlan}) tidak mendukung Multi-School. Upgrade ke paket Enterprise untuk menambah sekolah baru.`,
+        },
+        { status: 403 }
+      );
+    }
 
     const body = (await req.json()) as {
       name?: string;
