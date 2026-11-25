@@ -1,5 +1,6 @@
 "use client";
 
+import { Dialog, DialogPanel, DialogTitle } from "@headlessui/react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -68,6 +69,14 @@ export default function InstitutionDetailPage() {
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [roleFilter, setRoleFilter] = useState("Semua");
+  const [classFilter, setClassFilter] = useState("Semua");
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkModalOpen, setBulkModalOpen] = useState(false);
+  const [bulkClass, setBulkClass] = useState("Lulus");
+  const [bulkStatus, setBulkStatus] = useState<"Tetap" | "Aktif" | "Nonaktif">(
+    "Nonaktif"
+  );
+  const [bulkProcessing, setBulkProcessing] = useState(false);
 
   // Quick add member for this school
   const [newName, setNewName] = useState("");
@@ -335,10 +344,158 @@ export default function InstitutionDetailPage() {
     }
   }
 
-  const filteredUsers =
-    roleFilter === "Semua"
-      ? users
-      : users.filter((u) => u.role === roleFilter);
+  const availableClasses = Array.from(
+    new Set(
+      users
+        .map((u) => splitSchoolAndClass(u.institution).className)
+        .filter((c) => c !== "—")
+    )
+  ).sort();
+
+  const filteredUsers = users.filter((u) => {
+    const matchRole = roleFilter === "Semua" || u.role === roleFilter;
+    const { className } = splitSchoolAndClass(u.institution);
+    const matchClass = classFilter === "Semua" || className === classFilter;
+    return matchRole && matchClass;
+  });
+
+  const allVisibleSelected =
+    filteredUsers.length > 0 &&
+    filteredUsers.every((u) => selectedIds.includes(u.id));
+
+  function toggleSelect(id: string) {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  }
+
+  function toggleSelectAllVisible() {
+    if (allVisibleSelected) {
+      const visibleSet = new Set(filteredUsers.map((u) => u.id));
+      setSelectedIds((prev) => prev.filter((id) => !visibleSet.has(id)));
+    } else {
+      const merged = new Set([
+        ...selectedIds,
+        ...filteredUsers.map((u) => u.id),
+      ]);
+      setSelectedIds(Array.from(merged));
+    }
+  }
+
+  async function handleBulkDelete() {
+    if (selectedIds.length === 0 || bulkProcessing) return;
+    if (
+      !window.confirm(
+        `Hapus permanen ${selectedIds.length} akun terpilih dari ${institution?.name ?? "sekolah ini"}?`
+      )
+    ) {
+      return;
+    }
+    setBulkProcessing(true);
+    setBanner(null);
+    try {
+      const res = await fetch("/api/admin/users", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids: selectedIds }),
+      });
+      const data = (await res.json()) as {
+        error?: string;
+        deletedCount?: number;
+        failedIds?: string[];
+      };
+      if (!res.ok) {
+        setBanner({
+          type: "err",
+          text: data.error ?? "Gagal menghapus akun terpilih.",
+        });
+        return;
+      }
+      const failedSet = new Set(data.failedIds ?? []);
+      const removedSet = new Set(
+        selectedIds.filter((id) => !failedSet.has(id))
+      );
+      setUsers((prev) => prev.filter((u) => !removedSet.has(u.id)));
+      setSelectedIds([]);
+      setBanner({
+        type: "ok",
+        text: `${data.deletedCount ?? removedSet.size} akun berhasil dihapus secara massal.`,
+      });
+    } catch {
+      setBanner({
+        type: "err",
+        text: "Gagal menghubungi server saat hapus massal.",
+      });
+    } finally {
+      setBulkProcessing(false);
+    }
+  }
+
+  async function handleBulkEditSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!institution || selectedIds.length === 0 || bulkProcessing) return;
+    setBulkProcessing(true);
+    setBanner(null);
+    try {
+      const payload: Record<string, unknown> = {
+        action: "bulk-update",
+        ids: selectedIds,
+      };
+      if (bulkClass.trim()) {
+        payload.className = bulkClass.trim();
+        payload.schoolName = institution.name;
+      }
+      if (bulkStatus !== "Tetap") {
+        payload.status = bulkStatus;
+      }
+
+      const res = await fetch("/api/admin/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = (await res.json()) as {
+        error?: string;
+        updatedCount?: number;
+        patch?: { institution?: string; status?: "Aktif" | "Nonaktif" };
+      };
+      if (!res.ok) {
+        setBanner({
+          type: "err",
+          text: data.error ?? "Gagal memperbarui data secara massal.",
+        });
+        return;
+      }
+
+      const selectedSet = new Set(selectedIds);
+      setUsers((prev) =>
+        prev.map((u) =>
+          selectedSet.has(u.id)
+            ? {
+                ...u,
+                ...(data.patch?.institution
+                  ? { institution: data.patch.institution }
+                  : {}),
+                ...(data.patch?.status ? { status: data.patch.status } : {}),
+              }
+            : u
+        )
+      );
+      setBulkModalOpen(false);
+      setSelectedIds([]);
+      setBanner({
+        type: "ok",
+        text: `${data.updatedCount ?? selectedSet.size} anggota berhasil diperbarui secara massal.`,
+      });
+    } catch {
+      setBanner({
+        type: "err",
+        text: "Gagal menghubungi server saat edit massal.",
+      });
+    } finally {
+      setBulkProcessing(false);
+    }
+  }
 
   const studentCount = users.filter((u) => u.role === "mahasiswa").length;
   const teacherCount = users.filter((u) => u.role === "dosen").length;
@@ -552,18 +709,68 @@ export default function InstitutionDetailPage() {
                   <h2 className="font-headline-sm text-primary font-bold">
                     Daftar Anggota Sekolah ({filteredUsers.length})
                   </h2>
-                  <select
-                    value={roleFilter}
-                    onChange={(e) => setRoleFilter(e.target.value)}
-                    className="px-3 py-1.5 rounded-lg bg-surface-container-low text-xs font-semibold"
-                  >
-                    <option value="Semua">Semua Peran</option>
-                    <option value="mahasiswa">Siswa / Mahasiswa</option>
-                    <option value="dosen">Guru / Dosen</option>
-                    <option value="proctor">Pengawas</option>
-                    <option value="admin">Operator / Admin</option>
-                  </select>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      value={classFilter}
+                      onChange={(e) => setClassFilter(e.target.value)}
+                      className="px-3 py-1.5 rounded-lg bg-surface-container-low text-xs font-semibold"
+                    >
+                      <option value="Semua">Semua Kelas</option>
+                      {availableClasses.map((cls) => (
+                        <option key={cls} value={cls}>
+                          Kelas {cls}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={roleFilter}
+                      onChange={(e) => setRoleFilter(e.target.value)}
+                      className="px-3 py-1.5 rounded-lg bg-surface-container-low text-xs font-semibold"
+                    >
+                      <option value="Semua">Semua Peran</option>
+                      <option value="mahasiswa">Siswa / Mahasiswa</option>
+                      <option value="dosen">Guru / Dosen</option>
+                      <option value="proctor">Pengawas</option>
+                      <option value="admin">Operator / Admin</option>
+                    </select>
+                  </div>
                 </div>
+
+                {selectedIds.length > 0 && (
+                  <div className="p-3 rounded-xl bg-surface-container-low border border-secondary/30 flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-primary">
+                      {selectedIds.length} anggota terpilih
+                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBulkClass("Lulus");
+                          setBulkStatus("Nonaktif");
+                          setBulkModalOpen(true);
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-secondary text-on-secondary text-xs font-bold"
+                      >
+                        Edit Massal / Tandai Lulus
+                      </button>
+                      <button
+                        type="button"
+                        disabled={bulkProcessing}
+                        onClick={handleBulkDelete}
+                        className="px-3 py-1.5 rounded-lg bg-error-container text-on-error-container text-xs font-bold disabled:opacity-50"
+                      >
+                        Hapus Massal ({selectedIds.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedIds([])}
+                        className="px-2.5 py-1.5 rounded-lg bg-surface-container text-xs font-semibold"
+                      >
+                        Batal Pilih
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {filteredUsers.length === 0 ? (
                   <p className="text-sm text-on-surface-variant py-4">
@@ -574,6 +781,15 @@ export default function InstitutionDetailPage() {
                     <table className="w-full text-left text-sm border-collapse">
                       <thead>
                         <tr className="border-b border-outline-variant/40 text-xs uppercase text-on-surface-variant">
+                          <th className="py-3 pr-2 w-8">
+                            <input
+                              type="checkbox"
+                              aria-label="Pilih semua anggota tampil"
+                              checked={allVisibleSelected}
+                              onChange={toggleSelectAllVisible}
+                              className="w-4 h-4 accent-secondary"
+                            />
+                          </th>
                           <th className="py-3 pr-3">Nama</th>
                           <th className="py-3 pr-3">Email</th>
                           <th className="py-3 pr-3">Peran</th>
@@ -590,6 +806,15 @@ export default function InstitutionDetailPage() {
                           );
                           return (
                             <tr key={u.id}>
+                              <td className="py-3 pr-2">
+                                <input
+                                  type="checkbox"
+                                  aria-label={`Pilih ${u.full_name}`}
+                                  checked={selectedIds.includes(u.id)}
+                                  onChange={() => toggleSelect(u.id)}
+                                  className="w-4 h-4 accent-secondary"
+                                />
+                              </td>
                               <td className="py-3 pr-3 font-semibold text-primary">
                                 {u.full_name}
                               </td>
@@ -688,6 +913,94 @@ export default function InstitutionDetailPage() {
           </>
         )}
       </div>
+
+      {/* Pop-up Modal Edit Massal (Kenaikan Kelas / Kelulusan) */}
+      <Dialog
+        open={bulkModalOpen}
+        onClose={() => setBulkModalOpen(false)}
+        className="relative z-50"
+      >
+        <div
+          className="fixed inset-0 bg-primary/60 backdrop-blur-sm"
+          aria-hidden="true"
+        />
+        <div className="fixed inset-0 flex items-center justify-center p-4">
+          <DialogPanel className="w-full max-w-md rounded-2xl bg-surface-container-lowest p-6 shadow-2xl border border-outline-variant/20 space-y-4">
+            <div className="flex items-center justify-between">
+              <DialogTitle className="font-headline-sm text-primary font-bold">
+                Edit Massal ({selectedIds.length} Anggota)
+              </DialogTitle>
+              <button
+                type="button"
+                onClick={() => setBulkModalOpen(false)}
+                className="text-xs font-semibold text-on-surface-variant"
+              >
+                Tutup ✕
+              </button>
+            </div>
+            <form onSubmit={handleBulkEditSubmit} className="space-y-3">
+              <div>
+                <label className="block text-[11px] font-bold text-on-surface-variant mb-1">
+                  Ubah Kelas / Keterangan (kosongkan jika tidak diubah)
+                </label>
+                <input
+                  type="text"
+                  value={bulkClass}
+                  onChange={(e) => setBulkClass(e.target.value)}
+                  placeholder="cth: Lulus 2026, VIII-A, IX-B"
+                  className="w-full px-3 py-2 rounded-lg bg-surface-container-low text-sm"
+                />
+                <div className="flex flex-wrap gap-1.5 mt-1.5">
+                  {["Lulus 2026", "VIII-A", "IX-A"].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setBulkClass(preset)}
+                      className="px-2 py-0.5 rounded bg-surface-container text-[11px] font-semibold text-primary"
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-on-surface-variant mb-1">
+                  Ubah Status Akun
+                </label>
+                <select
+                  value={bulkStatus}
+                  onChange={(e) =>
+                    setBulkStatus(
+                      e.target.value as "Tetap" | "Aktif" | "Nonaktif"
+                    )
+                  }
+                  className="w-full px-3 py-2 rounded-lg bg-surface-container-low text-sm"
+                >
+                  <option value="Tetap">Tidak Diubah</option>
+                  <option value="Nonaktif">Nonaktif (Lulus / Alumni)</option>
+                  <option value="Aktif">Aktif</option>
+                </select>
+              </div>
+              <div className="flex justify-end gap-2 pt-2 border-t border-outline-variant/20">
+                <button
+                  type="button"
+                  onClick={() => setBulkModalOpen(false)}
+                  className="px-4 py-2 rounded-lg bg-surface-container text-xs font-semibold"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={bulkProcessing}
+                  className="px-4 py-2 rounded-lg bg-primary text-on-primary text-xs font-bold disabled:opacity-50"
+                >
+                  {bulkProcessing ? "Menyimpan..." : "Terapkan ke Terpilih"}
+                </button>
+              </div>
+            </form>
+          </DialogPanel>
+        </div>
+      </Dialog>
     </DashboardShell>
   );
 }

@@ -209,9 +209,12 @@ export async function PATCH(req: NextRequest) {
     const body = (await req.json()) as {
       action?: string;
       id?: string;
+      ids?: string[];
       email?: string;
       name?: string;
       unit?: string;
+      className?: string;
+      schoolName?: string;
       role?: string;
       status?: "Aktif" | "Nonaktif";
       canManageStudents?: boolean;
@@ -261,6 +264,51 @@ export async function PATCH(req: NextRequest) {
       }
 
       return NextResponse.json({ ok: true, id: body.id });
+    }
+
+    if (
+      body.action === "bulk-update" &&
+      Array.isArray(body.ids) &&
+      body.ids.length > 0
+    ) {
+      const targetIds = body.ids.slice(0, 200);
+      const patch: Record<string, unknown> = {};
+      if (body.status === "Aktif" || body.status === "Nonaktif") {
+        patch.status = body.status;
+      }
+      if (body.role && ROLE_TO_DB[body.role]) {
+        patch.role = ROLE_TO_DB[body.role];
+      }
+      if (body.unit !== undefined) {
+        patch.institution = body.unit.trim();
+      } else if (body.className !== undefined && body.schoolName) {
+        const cls = body.className.trim();
+        patch.institution = cls
+          ? `${body.schoolName.trim()} (${cls})`
+          : body.schoolName.trim();
+      }
+
+      if (Object.keys(patch).length === 0) {
+        return NextResponse.json(
+          { error: "Tidak ada perubahan yang dipilih" },
+          { status: 400 }
+        );
+      }
+
+      const { error: bulkErr } = await adminClient
+        .from("profiles")
+        .update(patch)
+        .in("id", targetIds);
+
+      if (bulkErr) {
+        return NextResponse.json({ error: bulkErr.message }, { status: 400 });
+      }
+
+      return NextResponse.json({
+        ok: true,
+        updatedCount: targetIds.length,
+        patch,
+      });
     }
 
     return NextResponse.json(
@@ -389,32 +437,62 @@ export async function DELETE(req: NextRequest) {
     if ("error" in auth && auth.error) return auth.error;
     const { user, adminClient } = auth;
 
-    const targetId = req.nextUrl.searchParams.get("id")?.trim() ?? "";
-    if (!targetId) {
+    const singleId = req.nextUrl.searchParams.get("id")?.trim() ?? "";
+    const idsParam = req.nextUrl.searchParams.get("ids")?.trim() ?? "";
+    let targetIds: string[] = [];
+
+    if (singleId) {
+      targetIds = [singleId];
+    } else if (idsParam) {
+      targetIds = idsParam
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+    } else {
+      try {
+        const body = (await req.json()) as { ids?: string[] };
+        if (Array.isArray(body.ids)) {
+          targetIds = body.ids.map((s) => String(s).trim()).filter(Boolean);
+        }
+      } catch {
+        // no body
+      }
+    }
+
+    if (targetIds.length === 0) {
       return NextResponse.json(
-        { error: "Parameter id pengguna wajib diisi" },
+        { error: "Parameter id atau ids pengguna wajib diisi" },
         { status: 400 }
       );
     }
-    if (targetId === user.id) {
+
+    const filteredIds = targetIds.filter((id) => id !== user.id).slice(0, 200);
+    if (filteredIds.length === 0) {
       return NextResponse.json(
         { error: "Admin tidak dapat menghapus akunnya sendiri" },
         { status: 400 }
       );
     }
 
-    const { error: deleteError } =
-      await adminClient.auth.admin.deleteUser(targetId);
-    if (deleteError) {
-      return NextResponse.json(
-        { error: deleteError.message },
-        { status: 400 }
-      );
+    let deletedCount = 0;
+    const failedIds: string[] = [];
+
+    for (const targetId of filteredIds) {
+      const { error: deleteError } =
+        await adminClient.auth.admin.deleteUser(targetId);
+      if (deleteError) {
+        failedIds.push(targetId);
+        continue;
+      }
+      await adminClient.from("profiles").delete().eq("id", targetId);
+      deletedCount++;
     }
 
-    await adminClient.from("profiles").delete().eq("id", targetId);
-
-    return NextResponse.json({ ok: true, id: targetId });
+    return NextResponse.json({
+      ok: deletedCount > 0,
+      deletedCount,
+      failedIds,
+    });
   } catch {
     return NextResponse.json(
       { error: "Gagal menghapus pengguna" },
