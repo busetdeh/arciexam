@@ -13,7 +13,6 @@ const ADMIN_NAV: NavItem[] = [
   { label: "Dasbor Admin", href: "/admin", icon: "dashboard" },
   { label: "Sekolah & Institusi", href: "/admin/institutions", icon: "apartment" },
   { label: "Pengaturan & Integrasi", href: "/admin/settings", icon: "settings" },
-  { label: "Konsol Pengawas", href: "/proctor", icon: "videocam" },
 ];
 
 export default function AdminSettingsPage() {
