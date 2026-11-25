@@ -50,6 +50,41 @@ export async function GET(req: NextRequest) {
     if ("error" in auth && auth.error) return auth.error;
     const { supabase } = auth;
 
+    const detailId = req.nextUrl.searchParams.get("id")?.trim();
+    if (detailId) {
+      const { data: institution, error: instErr } = await supabase
+        .from("institutions")
+        .select("*")
+        .eq("id", detailId)
+        .maybeSingle();
+
+      if (instErr || !institution) {
+        return NextResponse.json(
+          { error: instErr?.message ?? "Sekolah tidak ditemukan" },
+          { status: 404 }
+        );
+      }
+
+      const [{ data: users }, { data: invoices }] = await Promise.all([
+        supabase
+          .from("profiles")
+          .select("id, email, full_name, role, institution, can_manage_students, status, created_at")
+          .ilike("institution", `%${institution.name}%`)
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("invoices")
+          .select("*")
+          .or(`institution_id.eq.${detailId},institution_name.ilike.%${institution.name}%`)
+          .order("created_at", { ascending: false }),
+      ]);
+
+      return NextResponse.json({
+        institution,
+        users: users ?? [],
+        invoices: invoices ?? [],
+      });
+    }
+
     const { data, error } = await supabase
       .from("institutions")
       .select("*")

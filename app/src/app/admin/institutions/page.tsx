@@ -578,6 +578,12 @@ export default function AdminInstitutionsPage() {
                               </>
                             ) : (
                               <>
+                                <Link
+                                  href={`/admin/institutions/${inst.id}`}
+                                  className="px-2.5 py-1 rounded bg-secondary text-on-secondary text-[11px] font-bold hover:opacity-90"
+                                >
+                                  Detail
+                                </Link>
                                 <button
                                   type="button"
                                   onClick={() => {
