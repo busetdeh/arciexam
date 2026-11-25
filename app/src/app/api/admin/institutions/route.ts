@@ -1,0 +1,292 @@
+import { NextRequest, NextResponse } from "next/server";
+import { verifySameOrigin } from "@/lib/security/csrf";
+import { createAdminClient } from "@/lib/supabase/adminServer";
+import { createClient } from "@/lib/supabase/server";
+
+const ALLOWED_LEVELS = [
+  "SMP",
+  "SMA/SMU",
+  "SMK",
+  "Perguruan Tinggi",
+  "Lainnya",
+] as const;
+
+async function authorizeAdmin(req: NextRequest, checkOrigin: boolean) {
+  if (checkOrigin && !verifySameOrigin(req)) {
+    return { error: NextResponse.json({ error: "Invalid origin" }, { status: 403 }) };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError || !user) {
+    return { error: NextResponse.json({ error: "Unauthenticated" }, { status: 401 }) };
+  }
+
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("role, status")
+    .eq("id", user.id)
+    .maybeSingle();
+
+  if (!profile || profile.status !== "Aktif" || profile.role !== "admin") {
+    return {
+      error: NextResponse.json(
+        { error: "Hanya Superadmin / Admin Institusi aktif yang diizinkan" },
+        { status: 403 }
+      ),
+    };
+  }
+
+  return { user, supabase };
+}
+
+export async function GET(req: NextRequest) {
+  try {
+    const auth = await authorizeAdmin(req, false);
+    if ("error" in auth && auth.error) return auth.error;
+    const { supabase } = auth;
+
+    const { data, error } = await supabase
+      .from("institutions")
+      .select("*")
+      .order("created_at", { ascending: false });
+
+    if (error) {
+      const tableMissing =
+        error.message.includes("schema cache") ||
+        error.message.includes("does not exist");
+      return NextResponse.json(
+        { error: error.message, tableMissing, institutions: [] },
+        { status: tableMissing ? 503 : 500 }
+      );
+    }
+
+    return NextResponse.json({ institutions: data ?? [] });
+  } catch {
+    return NextResponse.json(
+      { error: "Gagal memuat daftar sekolah" },
+      { status: 500 }
+    );
+  }
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const auth = await authorizeAdmin(req, true);
+    if ("error" in auth && auth.error) return auth.error;
+    const { user, supabase } = auth;
+
+    const body = (await req.json()) as {
+      name?: string;
+      level?: string;
+      npsn?: string;
+      city?: string;
+      address?: string;
+      contactEmail?: string;
+      createAdmin?: boolean;
+      adminName?: string;
+      adminEmail?: string;
+      adminPassword?: string;
+    };
+
+    const name = (body.name ?? "").trim();
+    const level = ALLOWED_LEVELS.includes(
+      body.level as (typeof ALLOWED_LEVELS)[number]
+    )
+      ? body.level!
+      : "SMA/SMU";
+
+    if (!name) {
+      return NextResponse.json(
+        { error: "Nama sekolah / institusi wajib diisi" },
+        { status: 400 }
+      );
+    }
+
+    const { data: institution, error: insertError } = await supabase
+      .from("institutions")
+      .insert({
+        name,
+        level,
+        npsn: (body.npsn ?? "").trim(),
+        city: (body.city ?? "").trim(),
+        address: (body.address ?? "").trim(),
+        contact_email: (body.contactEmail ?? "").trim(),
+        status: "Aktif",
+        created_by: user.id,
+      })
+      .select("*")
+      .single();
+
+    if (insertError || !institution) {
+      return NextResponse.json(
+        { error: insertError?.message ?? "Gagal menyimpan sekolah baru" },
+        { status: 400 }
+      );
+    }
+
+    let createdAdmin: { id: string; email: string; name: string } | null = null;
+    let adminWarning: string | null = null;
+
+    if (body.createAdmin) {
+      const adminName = (body.adminName ?? "").trim();
+      const adminEmail = (body.adminEmail ?? "").trim();
+      const adminPassword = (body.adminPassword ?? "").trim();
+
+      if (!adminName || !adminEmail || adminPassword.length < 6) {
+        adminWarning =
+          "Sekolah berhasil dibuat, tetapi data Admin Sekolah tidak lengkap (sandi min. 6 karakter).";
+      } else {
+        const adminClient = createAdminClient();
+        if (!adminClient) {
+          adminWarning =
+            "Sekolah berhasil dibuat, tetapi SUPABASE_SERVICE_ROLE_KEY belum siap untuk membuat akun Auth.";
+        } else {
+          const { data: created, error: createErr } =
+            await adminClient.auth.admin.createUser({
+              email: adminEmail,
+              password: adminPassword,
+              email_confirm: true,
+              user_metadata: {
+                full_name: adminName,
+                role: "admin",
+                institution: name,
+              },
+            });
+
+          if (createErr || !created.user) {
+            adminWarning = `Sekolah berhasil dibuat, namun gagal membuat Admin Sekolah: ${
+              createErr?.message ?? "unknown error"
+            }`;
+          } else {
+            await adminClient.from("profiles").upsert({
+              id: created.user.id,
+              email: adminEmail,
+              full_name: adminName,
+              role: "admin",
+              institution: name,
+              can_manage_students: true,
+              status: "Aktif",
+            });
+            createdAdmin = {
+              id: created.user.id,
+              email: adminEmail,
+              name: adminName,
+            };
+          }
+        }
+      }
+    }
+
+    return NextResponse.json(
+      { institution, createdAdmin, adminWarning },
+      { status: 201 }
+    );
+  } catch {
+    return NextResponse.json(
+      { error: "Terjadi kesalahan server saat membuat sekolah" },
+      { status: 500 }
+    );
+  }
+}
+
+export async function PATCH(req: NextRequest) {
+  try {
+    const auth = await authorizeAdmin(req, true);
+    if ("error" in auth && auth.error) return auth.error;
+    const { supabase } = auth;
+
+    const body = (await req.json()) as {
+      id?: string;
+      name?: string;
+      level?: string;
+      npsn?: string;
+      city?: string;
+      address?: string;
+      contactEmail?: string;
+      status?: "Aktif" | "Nonaktif";
+    };
+
+    if (!body.id) {
+      return NextResponse.json(
+        { error: "Parameter id sekolah wajib diisi" },
+        { status: 400 }
+      );
+    }
+
+    const patch: Record<string, unknown> = {};
+    if (body.name !== undefined) patch.name = body.name.trim();
+    if (
+      body.level !== undefined &&
+      ALLOWED_LEVELS.includes(body.level as (typeof ALLOWED_LEVELS)[number])
+    ) {
+      patch.level = body.level;
+    }
+    if (body.npsn !== undefined) patch.npsn = body.npsn.trim();
+    if (body.city !== undefined) patch.city = body.city.trim();
+    if (body.address !== undefined) patch.address = body.address.trim();
+    if (body.contactEmail !== undefined) {
+      patch.contact_email = body.contactEmail.trim();
+    }
+    if (body.status === "Aktif" || body.status === "Nonaktif") {
+      patch.status = body.status;
+    }
+
+    const { data, error } = await supabase
+      .from("institutions")
+      .update(patch)
+      .eq("id", body.id)
+      .select("*")
+      .single();
+
+    if (error || !data) {
+      return NextResponse.json(
+        { error: error?.message ?? "Gagal memperbarui data sekolah" },
+        { status: 400 }
+      );
+    }
+
+    return NextResponse.json({ institution: data });
+  } catch {
+    return NextResponse.json(
+      { error: "Terjadi kesalahan server saat memperbarui sekolah" },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(req: NextRequest) {
+  try {
+    const auth = await authorizeAdmin(req, true);
+    if ("error" in auth && auth.error) return auth.error;
+    const { supabase } = auth;
+
+    const id = req.nextUrl.searchParams.get("id")?.trim() ?? "";
+    if (!id) {
+      return NextResponse.json(
+        { error: "Parameter id sekolah wajib diisi" },
+        { status: 400 }
+      );
+    }
+
+    const { error } = await supabase
+      .from("institutions")
+      .delete()
+      .eq("id", id);
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
+
+    return NextResponse.json({ ok: true, id });
+  } catch {
+    return NextResponse.json(
+      { error: "Gagal menghapus sekolah" },
+      { status: 500 }
+    );
+  }
+}

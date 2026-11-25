@@ -228,8 +228,40 @@ create policy "settings_read_authenticated" on public.system_settings
   for select using (auth.role() = 'authenticated');
 
 -- ============================================================
+-- INSTITUTIONS (Sekolah / Kampus / Institusi)
+-- ============================================================
+create table if not exists public.institutions (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  level text not null default 'SMA/SMU'
+    check (level in ('SMP', 'SMA/SMU', 'SMK', 'Perguruan Tinggi', 'Lainnya')),
+  npsn text default '',
+  city text default '',
+  address text default '',
+  contact_email text default '',
+  status text not null default 'Aktif' check (status in ('Aktif', 'Nonaktif')),
+  created_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz default now(),
+  updated_at timestamptz default now()
+);
+
+drop trigger if exists institutions_updated_at on public.institutions;
+create trigger institutions_updated_at before update on public.institutions
+  for each row execute function public.set_updated_at();
+
+alter table public.institutions enable row level security;
+
+drop policy if exists "institutions_select_authenticated" on public.institutions;
+create policy "institutions_select_authenticated" on public.institutions
+  for select using (auth.role() = 'authenticated');
+
+drop policy if exists "institutions_admin_all" on public.institutions;
+create policy "institutions_admin_all" on public.institutions
+  for all using (public.get_my_role() = 'admin');
+
+-- ============================================================
 -- SCHEMA & TABLE GRANTS
 -- ============================================================
 grant usage on schema public to anon, authenticated, service_role;
-grant select, insert, update, delete on public.profiles, public.exams, public.exam_attempts, public.proctor_logs, public.system_settings to authenticated, service_role;
+grant select, insert, update, delete on public.profiles, public.exams, public.exam_attempts, public.proctor_logs, public.system_settings, public.institutions to authenticated, service_role;
 grant execute on function public.get_my_role() to authenticated, service_role;

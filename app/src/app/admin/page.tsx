@@ -15,6 +15,7 @@ import { type ManagedUser, useExamStore } from "@/store/examStore";
 
 const ADMIN_NAV: NavItem[] = [
   { label: "Dasbor Admin", href: "/admin", icon: "dashboard" },
+  { label: "Sekolah & Institusi", href: "/admin/institutions", icon: "apartment" },
   { label: "Pengaturan & Integrasi", href: "/admin/settings", icon: "settings" },
   { label: "Konsol Pengawas", href: "/proctor", icon: "videocam" },
 ];
@@ -63,6 +64,7 @@ export default function AdminDashboardPage() {
   const [newUnit, setNewUnit] = useState("SMAN 1 Jakarta");
   const [creatingUser, setCreatingUser] = useState(false);
   const [serviceRoleReady, setServiceRoleReady] = useState<boolean | null>(null);
+  const [institutionNames, setInstitutionNames] = useState<string[]>([]);
   const [actionMsg, setActionMsg] = useState<{
     type: "ok" | "err";
     text: string;
@@ -75,6 +77,14 @@ export default function AdminDashboardPage() {
         setServiceRoleReady(Boolean(d.serviceRoleConfigured))
       )
       .catch(() => setServiceRoleReady(null));
+    fetch("/api/admin/institutions")
+      .then((r) => r.json())
+      .then((d: { institutions?: Array<{ name: string }> }) => {
+        if (Array.isArray(d.institutions)) {
+          setInstitutionNames(d.institutions.map((i) => i.name));
+        }
+      })
+      .catch(() => {});
   }, []);
 
   const filteredUsers = users.filter((u) => {
@@ -251,12 +261,20 @@ export default function AdminDashboardPage() {
               sistem.
             </p>
           </div>
-          <Link
-            href="/admin/settings"
-            className="px-4 py-2.5 rounded-lg bg-primary text-on-primary font-label-lg text-xs font-bold"
-          >
-            Pengaturan &amp; Integrasi →
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            <Link
+              href="/admin/institutions"
+              className="px-4 py-2.5 rounded-lg bg-secondary text-on-secondary font-label-lg text-xs font-bold"
+            >
+              Kelola Sekolah &amp; Admin
+            </Link>
+            <Link
+              href="/admin/settings"
+              className="px-4 py-2.5 rounded-lg bg-primary text-on-primary font-label-lg text-xs font-bold"
+            >
+              Pengaturan &amp; Integrasi →
+            </Link>
+          </div>
         </div>
 
         {serviceRoleReady === false && (
@@ -362,11 +380,17 @@ export default function AdminDashboardPage() {
             </select>
             <input
               type="text"
+              list="institutions-list"
               value={newUnit}
               onChange={(e) => setNewUnit(e.target.value)}
               placeholder="Sekolah / Unit"
               className="px-3 py-2 rounded-lg bg-surface-container-low text-sm"
             />
+            <datalist id="institutions-list">
+              {institutionNames.map((inst) => (
+                <option key={inst} value={inst} />
+              ))}
+            </datalist>
             <button
               type="submit"
               className="px-4 py-2 rounded-lg bg-secondary text-on-secondary text-xs font-bold"

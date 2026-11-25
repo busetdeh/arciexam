@@ -2,11 +2,11 @@
   "ci": {
     "collect": {
       "url": [
-        "http://localhost:3005/",
-        "http://localhost:3005/login",
-        "http://localhost:3005/staff/login"
+        "http://localhost:3010/",
+        "http://localhost:3010/login",
+        "http://localhost:3010/staff/login"
       ],
-      "startServerCommand": "npm run start -- -p 3005",
+      "startServerCommand": "npm run start -- -p 3010",
       "startServerReadyPattern": "Ready in",
       "numberOfRuns": 1
     },
