@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ADMIN_NAV } from "@/app/admin/nav";
+import { getAdminNav, getAdminRoleLabel } from "@/app/admin/nav";
 import { DashboardShell } from "@/components/DashboardShell";
 import { useAuthUser } from "@/hooks/useAuthUser";
 import {
@@ -60,10 +60,10 @@ export default function AdminSettingsPage() {
 
   return (
     <DashboardShell
-      roleLabel="Administrator Institusi"
-      userName="Budi Santoso, M.T."
-      userMeta="Superadmin • SMP/SMU/SMK & PT"
-      navItems={ADMIN_NAV}
+      roleLabel={getAdminRoleLabel(profile)}
+      userName={profile.fullName}
+      userMeta={profile.institution}
+      navItems={getAdminNav(profile)}
     >
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">

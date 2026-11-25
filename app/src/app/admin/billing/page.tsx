@@ -4,7 +4,7 @@ import { jsPDF } from "jspdf";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import * as XLSX from "xlsx";
-import { ADMIN_NAV } from "@/app/admin/nav";
+import { getAdminNav, getAdminRoleLabel } from "@/app/admin/nav";
 import { DashboardShell } from "@/components/DashboardShell";
 import { useAuthUser } from "@/hooks/useAuthUser";
 
@@ -325,10 +325,10 @@ export default function AdminBillingPage() {
 
   return (
     <DashboardShell
-      roleLabel="Superadmin / Owner"
+      roleLabel={getAdminRoleLabel(profile)}
       userName={profile.fullName}
       userMeta={profile.institution}
-      navItems={ADMIN_NAV}
+      navItems={getAdminNav(profile)}
     >
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
