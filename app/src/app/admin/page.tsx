@@ -1,10 +1,16 @@
 "use client";
 
+import { Dialog, DialogPanel, DialogTitle } from "@headlessui/react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ADMIN_NAV } from "@/app/admin/nav";
 import { DashboardShell } from "@/components/DashboardShell";
 import { useAuthUser } from "@/hooks/useAuthUser";
+import {
+  type ParsedCsvUser,
+  parseUsersCsv,
+  SAMPLE_USERS_CSV,
+} from "@/lib/csvUsers";
 import {
   fetchAttemptsFromSupabase,
   fetchExamsFromSupabase,
@@ -59,6 +65,23 @@ export default function AdminDashboardPage() {
   const [creatingUser, setCreatingUser] = useState(false);
   const [serviceRoleReady, setServiceRoleReady] = useState<boolean | null>(null);
   const [institutionNames, setInstitutionNames] = useState<string[]>([]);
+  const [csvPreview, setCsvPreview] = useState<ParsedCsvUser[]>([]);
+  const [importingCsv, setImportingCsv] = useState(false);
+  const [editingUser, setEditingUser] = useState<ManagedUser | null>(null);
+  const [editForm, setEditForm] = useState<{
+    name: string;
+    unit: string;
+    role: ManagedUser["role"];
+    status: ManagedUser["status"];
+    canManageStudents: boolean;
+  }>({
+    name: "",
+    unit: "",
+    role: "Siswa / Mahasiswa",
+    status: "Aktif",
+    canManageStudents: false,
+  });
+  const [savingEdit, setSavingEdit] = useState(false);
   const [actionMsg, setActionMsg] = useState<{
     type: "ok" | "err";
     text: string;
@@ -237,6 +260,142 @@ export default function AdminDashboardPage() {
     }
   }
 
+  function downloadCsvTemplate() {
+    const blob = new Blob(["\uFEFF" + SAMPLE_USERS_CSV], {
+      type: "text/csv;charset=utf-8;",
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "template-impor-pengguna-arci.csv";
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function handleCsvFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const parsed = parseUsersCsv(String(reader.result ?? ""));
+      setCsvPreview(parsed);
+      setActionMsg(
+        parsed.length > 0
+          ? {
+              type: "ok",
+              text: `${parsed.length} baris pengguna terbaca dari CSV. Klik "Impor ke Supabase" untuk memproses.`,
+            }
+          : {
+              type: "err",
+              text: "Tidak ada baris pengguna valid di file CSV.",
+            }
+      );
+    };
+    reader.readAsText(file);
+  }
+
+  async function handleImportCsv() {
+    if (csvPreview.length === 0 || importingCsv) return;
+    setImportingCsv(true);
+    setActionMsg(null);
+    try {
+      const res = await fetch("/api/admin/users", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ users: csvPreview }),
+      });
+      const data = (await res.json()) as {
+        error?: string;
+        createdUsers?: ManagedUser[];
+        createdCount?: number;
+        errorCount?: number;
+        errors?: Array<{ email: string; error: string }>;
+      };
+      if (!res.ok) {
+        setActionMsg({
+          type: "err",
+          text: data.error ?? "Gagal mengimpor pengguna dari CSV.",
+        });
+        return;
+      }
+      if (Array.isArray(data.createdUsers) && data.createdUsers.length > 0) {
+        setUsers([...data.createdUsers, ...users]);
+      }
+      setCsvPreview([]);
+      setActionMsg({
+        type: data.errorCount ? "err" : "ok",
+        text: `Impor CSV selesai: ${data.createdCount ?? 0} berhasil dibuat${
+          data.errorCount
+            ? `, ${data.errorCount} gagal (${data.errors?.[0]?.email}: ${data.errors?.[0]?.error})`
+            : "."
+        }`,
+      });
+    } catch {
+      setActionMsg({
+        type: "err",
+        text: "Gagal menghubungi server saat impor CSV.",
+      });
+    } finally {
+      setImportingCsv(false);
+    }
+  }
+
+  async function handleSaveUserEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingUser || savingEdit) return;
+    setSavingEdit(true);
+    setActionMsg(null);
+    try {
+      const res = await fetch("/api/admin/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "update",
+          id: editingUser.id,
+          name: editForm.name,
+          unit: editForm.unit,
+          role: editForm.role,
+          status: editForm.status,
+          canManageStudents: editForm.canManageStudents,
+        }),
+      });
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        setActionMsg({
+          type: "err",
+          text: data.error ?? "Gagal memperbarui profil pengguna.",
+        });
+        return;
+      }
+      setUsers(
+        users.map((row) =>
+          row.id === editingUser.id
+            ? {
+                ...row,
+                name: editForm.name,
+                unit: editForm.unit,
+                role: editForm.role,
+                status: editForm.status,
+                canManageStudents: editForm.canManageStudents,
+              }
+            : row
+        )
+      );
+      setEditingUser(null);
+      setActionMsg({
+        type: "ok",
+        text: `Data ${editForm.name} berhasil diperbarui di Supabase.`,
+      });
+    } catch {
+      setActionMsg({
+        type: "err",
+        text: "Gagal menghubungi server saat menyimpan perubahan.",
+      });
+    } finally {
+      setSavingEdit(false);
+    }
+  }
+
   return (
     <DashboardShell
       roleLabel="Administrator Institusi"
@@ -369,8 +528,8 @@ export default function AdminDashboardPage() {
             >
               <option value="Siswa / Mahasiswa">Siswa / Mahasiswa</option>
               <option value="Guru / Dosen">Guru / Dosen</option>
-              <option value="Pengawas">Pengawas</option>
-              <option value="Admin Institusi">Admin Institusi</option>
+              <option value="Pengawas">Pengawas (Proctor)</option>
+              <option value="Admin Institusi">Operator / Admin Institusi</option>
             </select>
             <input
               type="text"
@@ -387,11 +546,50 @@ export default function AdminDashboardPage() {
             </datalist>
             <button
               type="submit"
-              className="px-4 py-2 rounded-lg bg-secondary text-on-secondary text-xs font-bold"
+              disabled={creatingUser}
+              className="px-4 py-2 rounded-lg bg-secondary text-on-secondary text-xs font-bold disabled:opacity-50"
             >
-              + Tambah
+              {creatingUser ? "Menyimpan..." : "+ Tambah"}
             </button>
           </form>
+
+          {/* Bulk CSV Import Bar */}
+          <div className="pt-3 border-t border-outline-variant/20 flex flex-wrap items-center justify-between gap-3">
+            <div className="text-xs text-on-surface-variant">
+              <strong>Impor Massal CSV</strong> (Siswa, Guru, Operator, Pengawas) —
+              kolom: <code>nama,email,peran,sekolah,sandi</code>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={downloadCsvTemplate}
+                className="px-3 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-primary text-xs font-semibold"
+              >
+                Unduh Template CSV
+              </button>
+              <label className="px-3 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-primary text-xs font-bold cursor-pointer">
+                Pilih File CSV
+                <input
+                  type="file"
+                  accept=".csv,text/csv"
+                  onChange={handleCsvFileChange}
+                  className="hidden"
+                />
+              </label>
+              {csvPreview.length > 0 && (
+                <button
+                  type="button"
+                  disabled={importingCsv}
+                  onClick={handleImportCsv}
+                  className="px-4 py-1.5 rounded-lg bg-primary text-on-primary text-xs font-bold disabled:opacity-50"
+                >
+                  {importingCsv
+                    ? "Mengimpor..."
+                    : `Impor ${csvPreview.length} Pengguna ke Supabase`}
+                </button>
+              )}
+            </div>
+          </div>
         </section>
 
         {/* User Management + Audit Logs */}
@@ -509,6 +707,22 @@ export default function AdminDashboardPage() {
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
+                            onClick={() => {
+                              setEditingUser(u);
+                              setEditForm({
+                                name: u.name,
+                                unit: u.unit,
+                                role: u.role,
+                                status: u.status,
+                                canManageStudents: Boolean(u.canManageStudents),
+                              });
+                            }}
+                            className="px-2 py-1 rounded bg-surface-container hover:bg-surface-container-high text-primary text-[11px] font-semibold"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => handleResetPassword(u)}
                             className="px-2 py-1 rounded bg-surface-container hover:bg-surface-container-high text-primary text-[11px] font-semibold"
                           >
@@ -550,6 +764,149 @@ export default function AdminDashboardPage() {
           </aside>
         </div>
       </div>
+
+      {/* Pop-up Modal Edit Pengguna */}
+      <Dialog
+        open={Boolean(editingUser)}
+        onClose={() => setEditingUser(null)}
+        className="relative z-50"
+      >
+        <div
+          className="fixed inset-0 bg-primary/60 backdrop-blur-sm"
+          aria-hidden="true"
+        />
+        <div className="fixed inset-0 flex items-center justify-center p-4">
+          <DialogPanel className="w-full max-w-md rounded-2xl bg-surface-container-lowest p-6 shadow-2xl border border-outline-variant/20 space-y-4">
+            <div className="flex items-center justify-between">
+              <DialogTitle className="font-headline-sm text-primary font-bold">
+                Edit Pengguna
+              </DialogTitle>
+              <button
+                type="button"
+                onClick={() => setEditingUser(null)}
+                className="text-xs font-semibold text-on-surface-variant"
+              >
+                Tutup ✕
+              </button>
+            </div>
+            <form onSubmit={handleSaveUserEdit} className="space-y-3">
+              <div>
+                <label className="block text-[11px] font-bold text-on-surface-variant mb-1">
+                  Email
+                </label>
+                <input
+                  readOnly
+                  type="email"
+                  value={editingUser?.email ?? ""}
+                  className="w-full px-3 py-2 rounded-lg bg-surface-container text-xs text-on-surface-variant"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-on-surface-variant mb-1">
+                  Nama Lengkap
+                </label>
+                <input
+                  required
+                  type="text"
+                  value={editForm.name}
+                  onChange={(e) =>
+                    setEditForm((f) => ({ ...f, name: e.target.value }))
+                  }
+                  className="w-full px-3 py-2 rounded-lg bg-surface-container-low text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-on-surface-variant mb-1">
+                  Sekolah / Unit
+                </label>
+                <input
+                  type="text"
+                  list="institutions-list"
+                  value={editForm.unit}
+                  onChange={(e) =>
+                    setEditForm((f) => ({ ...f, unit: e.target.value }))
+                  }
+                  className="w-full px-3 py-2 rounded-lg bg-surface-container-low text-sm"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-on-surface-variant mb-1">
+                    Peran
+                  </label>
+                  <select
+                    value={editForm.role}
+                    onChange={(e) =>
+                      setEditForm((f) => ({
+                        ...f,
+                        role: e.target.value as ManagedUser["role"],
+                      }))
+                    }
+                    className="w-full px-3 py-2 rounded-lg bg-surface-container-low text-xs"
+                  >
+                    <option value="Siswa / Mahasiswa">Siswa / Mahasiswa</option>
+                    <option value="Guru / Dosen">Guru / Dosen</option>
+                    <option value="Pengawas">Pengawas (Proctor)</option>
+                    <option value="Admin Institusi">
+                      Operator / Admin Institusi
+                    </option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-on-surface-variant mb-1">
+                    Status
+                  </label>
+                  <select
+                    value={editForm.status}
+                    onChange={(e) =>
+                      setEditForm((f) => ({
+                        ...f,
+                        status: e.target.value as ManagedUser["status"],
+                      }))
+                    }
+                    className="w-full px-3 py-2 rounded-lg bg-surface-container-low text-xs"
+                  >
+                    <option value="Aktif">Aktif</option>
+                    <option value="Nonaktif">Nonaktif</option>
+                  </select>
+                </div>
+              </div>
+              {editForm.role === "Guru / Dosen" && (
+                <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer pt-1">
+                  <input
+                    type="checkbox"
+                    checked={editForm.canManageStudents}
+                    onChange={(e) =>
+                      setEditForm((f) => ({
+                        ...f,
+                        canManageStudents: e.target.checked,
+                      }))
+                    }
+                    className="w-4 h-4 accent-secondary"
+                  />
+                  Izinkan Guru Backup Manajemen Siswa
+                </label>
+              )}
+              <div className="flex justify-end gap-2 pt-2 border-t border-outline-variant/20">
+                <button
+                  type="button"
+                  onClick={() => setEditingUser(null)}
+                  className="px-4 py-2 rounded-lg bg-surface-container text-xs font-semibold"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEdit}
+                  className="px-4 py-2 rounded-lg bg-primary text-on-primary text-xs font-bold disabled:opacity-50"
+                >
+                  {savingEdit ? "Menyimpan..." : "Simpan Perubahan"}
+                </button>
+              </div>
+            </form>
+          </DialogPanel>
+        </div>
+      </Dialog>
     </DashboardShell>
   );
 }

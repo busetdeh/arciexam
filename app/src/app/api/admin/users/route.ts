@@ -204,33 +204,180 @@ export async function PATCH(req: NextRequest) {
   try {
     const auth = await verifyAdminAndGetClient(req);
     if ("error" in auth && auth.error) return auth.error;
-    const { supabase } = auth;
+    const { supabase, adminClient } = auth;
 
-    const body = (await req.json()) as { action?: string; email?: string };
-    const email = (body.email ?? "").trim();
+    const body = (await req.json()) as {
+      action?: string;
+      id?: string;
+      email?: string;
+      name?: string;
+      unit?: string;
+      role?: string;
+      status?: "Aktif" | "Nonaktif";
+      canManageStudents?: boolean;
+    };
 
-    if (body.action !== "reset-password" || !email) {
+    if (body.action === "reset-password") {
+      const email = (body.email ?? "").trim();
+      if (!email) {
+        return NextResponse.json(
+          { error: "Email wajib diisi" },
+          { status: 400 }
+        );
+      }
+      const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: `${req.nextUrl.origin}/auth/callback`,
+      });
+      if (error) {
+        return NextResponse.json({ error: error.message }, { status: 400 });
+      }
+      return NextResponse.json({
+        ok: true,
+        message: `Email reset sandi dikirim ke ${email}`,
+      });
+    }
+
+    if (body.action === "update" && body.id) {
+      const patch: Record<string, unknown> = {};
+      if (body.name !== undefined) patch.full_name = body.name.trim();
+      if (body.unit !== undefined) patch.institution = body.unit.trim();
+      if (body.role && ROLE_TO_DB[body.role]) {
+        patch.role = ROLE_TO_DB[body.role];
+      }
+      if (body.status === "Aktif" || body.status === "Nonaktif") {
+        patch.status = body.status;
+      }
+      if (typeof body.canManageStudents === "boolean") {
+        patch.can_manage_students = body.canManageStudents;
+      }
+
+      const { error: profErr } = await adminClient
+        .from("profiles")
+        .update(patch)
+        .eq("id", body.id);
+
+      if (profErr) {
+        return NextResponse.json({ error: profErr.message }, { status: 400 });
+      }
+
+      return NextResponse.json({ ok: true, id: body.id });
+    }
+
+    return NextResponse.json(
+      { error: "Aksi atau parameter tidak valid" },
+      { status: 400 }
+    );
+  } catch {
+    return NextResponse.json(
+      { error: "Gagal memperbarui data pengguna" },
+      { status: 500 }
+    );
+  }
+}
+
+export async function PUT(req: NextRequest) {
+  try {
+    const auth = await verifyAdminAndGetClient(req);
+    if ("error" in auth && auth.error) return auth.error;
+    const { adminClient } = auth;
+
+    const body = (await req.json()) as {
+      users?: Array<{
+        name: string;
+        email: string;
+        password?: string;
+        role: string;
+        unit: string;
+      }>;
+    };
+
+    const rows = Array.isArray(body.users) ? body.users.slice(0, 200) : [];
+    if (rows.length === 0) {
       return NextResponse.json(
-        { error: "Aksi atau email tidak valid" },
+        { error: "Daftar pengguna CSV kosong" },
         { status: 400 }
       );
     }
 
-    const { error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${req.nextUrl.origin}/auth/callback`,
-    });
+    const createdUsers: Array<{
+      id: string;
+      name: string;
+      email: string;
+      role: string;
+      unit: string;
+      status: "Aktif";
+      canManageStudents: boolean;
+    }> = [];
+    const errors: Array<{ email: string; error: string }> = [];
 
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 400 });
+    for (const row of rows) {
+      const name = (row.name ?? "").trim();
+      const email = (row.email ?? "").trim();
+      const password = (row.password ?? "Password123!").trim();
+      const unit = (row.unit ?? "Institusi").trim();
+      const uiRole = row.role ?? "Siswa / Mahasiswa";
+      const dbRole = ROLE_TO_DB[uiRole] ?? "mahasiswa";
+
+      if (!name || !email) {
+        errors.push({ email: email || "(kosong)", error: "Nama atau email kosong" });
+        continue;
+      }
+
+      const { data: created, error: createError } =
+        await adminClient.auth.admin.createUser({
+          email,
+          password: password.length >= 6 ? password : "Password123!",
+          email_confirm: true,
+          user_metadata: {
+            full_name: name,
+            role: dbRole,
+            institution: unit,
+          },
+        });
+
+      if (createError || !created.user) {
+        errors.push({
+          email,
+          error: createError?.message ?? "Gagal membuat akun Auth",
+        });
+        continue;
+      }
+
+      const { error: profErr } = await adminClient.from("profiles").upsert({
+        id: created.user.id,
+        email,
+        full_name: name,
+        role: dbRole,
+        institution: unit,
+        can_manage_students: dbRole === "admin",
+        status: "Aktif",
+      });
+
+      if (profErr) {
+        errors.push({ email, error: profErr.message });
+        continue;
+      }
+
+      createdUsers.push({
+        id: created.user.id,
+        name,
+        email,
+        role: uiRole,
+        unit,
+        status: "Aktif",
+        canManageStudents: dbRole === "admin",
+      });
     }
 
     return NextResponse.json({
-      ok: true,
-      message: `Email reset sandi dikirim ke ${email}`,
+      createdUsers,
+      createdCount: createdUsers.length,
+      errorCount: errors.length,
+      errors,
     });
   } catch {
     return NextResponse.json(
-      { error: "Gagal mengirim email reset sandi" },
+      { error: "Terjadi kesalahan server saat impor CSV" },
       { status: 500 }
     );
   }
