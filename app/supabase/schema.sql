@@ -226,3 +226,10 @@ create policy "settings_admin_all" on public.system_settings
 drop policy if exists "settings_read_authenticated" on public.system_settings;
 create policy "settings_read_authenticated" on public.system_settings
   for select using (auth.role() = 'authenticated');
+
+-- ============================================================
+-- SCHEMA & TABLE GRANTS
+-- ============================================================
+grant usage on schema public to anon, authenticated, service_role;
+grant select, insert, update, delete on public.profiles, public.exams, public.exam_attempts, public.proctor_logs, public.system_settings to authenticated, service_role;
+grant execute on function public.get_my_role() to authenticated, service_role;
