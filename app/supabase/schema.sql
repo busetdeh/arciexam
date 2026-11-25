@@ -292,8 +292,44 @@ create policy "invoices_admin_all" on public.invoices
   for all using (public.get_my_role() = 'admin');
 
 -- ============================================================
+-- PORTAL CONTENTS (CMS Konten Landing Portal)
+-- ============================================================
+create table if not exists public.portal_contents (
+  id uuid primary key default gen_random_uuid(),
+  section text not null default 'announcement'
+    check (section in ('hero', 'announcement', 'feature', 'pricing', 'faq')),
+  slug text not null unique,
+  title text not null,
+  subtitle text default '',
+  body text default '',
+  badge text default '',
+  cta_label text default '',
+  cta_href text default '',
+  sort_order int not null default 0,
+  is_published boolean not null default true,
+  updated_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz default now(),
+  updated_at timestamptz default now()
+);
+
+drop trigger if exists portal_contents_updated_at on public.portal_contents;
+create trigger portal_contents_updated_at before update on public.portal_contents
+  for each row execute function public.set_updated_at();
+
+alter table public.portal_contents enable row level security;
+
+drop policy if exists "portal_contents_public_read" on public.portal_contents;
+create policy "portal_contents_public_read" on public.portal_contents
+  for select using (is_published = true);
+
+drop policy if exists "portal_contents_admin_all" on public.portal_contents;
+create policy "portal_contents_admin_all" on public.portal_contents
+  for all using (public.get_my_role() = 'admin');
+
+-- ============================================================
 -- SCHEMA & TABLE GRANTS
 -- ============================================================
 grant usage on schema public to anon, authenticated, service_role;
-grant select, insert, update, delete on public.profiles, public.exams, public.exam_attempts, public.proctor_logs, public.system_settings, public.institutions, public.invoices to authenticated, service_role;
+grant select on public.portal_contents to anon;
+grant select, insert, update, delete on public.profiles, public.exams, public.exam_attempts, public.proctor_logs, public.system_settings, public.institutions, public.invoices, public.portal_contents to authenticated, service_role;
 grant execute on function public.get_my_role() to authenticated, service_role;

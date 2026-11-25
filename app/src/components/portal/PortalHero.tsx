@@ -1,8 +1,20 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useT } from "@/store/i18nStore";
+
+interface DynamicPortalItem {
+  id: string;
+  section: string;
+  slug: string;
+  title: string;
+  subtitle: string;
+  body: string;
+  badge: string;
+  cta_label: string;
+  cta_href: string;
+}
 
 const SAMPLE_OPTIONS = [
   { id: "A", label: "A. DNA Polimerase III" },
@@ -33,32 +45,82 @@ const GAZE_BARS = [
 export function PortalHero() {
   const [selectedOption, setSelectedOption] = useState("B");
   const { t } = useT();
+  const [dynamicItems, setDynamicItems] = useState<DynamicPortalItem[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/portal-content")
+      .then((r) => r.json())
+      .then((d: { contents?: DynamicPortalItem[] }) => {
+        if (active && Array.isArray(d.contents)) {
+          setDynamicItems(d.contents);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const heroItem = dynamicItems.find((i) => i.section === "hero");
+  const announcements = dynamicItems.filter((i) => i.section === "announcement");
 
   return (
     <section className="pt-24 sm:pt-28 pb-12 sm:pb-16">
       <div className="max-w-7xl mx-auto px-margin-sm lg:px-margin">
+        {announcements.length > 0 && (
+          <div className="max-w-4xl mx-auto mb-6 space-y-2">
+            {announcements.map((ann) => (
+              <div
+                key={ann.id}
+                className="px-4 py-2.5 rounded-xl bg-tertiary-fixed text-on-tertiary-fixed flex flex-wrap items-center justify-between gap-2 text-xs font-semibold shadow-sm"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  {ann.badge && (
+                    <span className="px-2 py-0.5 rounded bg-primary text-on-primary text-[10px] font-bold uppercase shrink-0">
+                      {ann.badge}
+                    </span>
+                  )}
+                  <span className="truncate">
+                    <strong>{ann.title}</strong>
+                    {ann.subtitle ? ` — ${ann.subtitle}` : ""}
+                  </span>
+                </div>
+                {ann.cta_label && ann.cta_href && (
+                  <Link
+                    href={ann.cta_href}
+                    className="underline font-bold shrink-0"
+                  >
+                    {ann.cta_label} →
+                  </Link>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
         <div className="text-center max-w-3xl mx-auto mb-10">
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-surface-container-low border border-outline-variant/40 mb-5">
             <span className="w-2 h-2 rounded-full bg-on-tertiary-container animate-pulse" />
             <span className="font-label-md text-label-md text-primary font-semibold">
-              {t.heroBadge}
+              {heroItem?.badge || t.heroBadge}
             </span>
           </div>
 
           <h1 className="font-display-lg text-display-lg-mobile sm:text-display-lg text-primary font-bold tracking-tight mb-4">
-            {t.heroTitle}
+            {heroItem?.title || t.heroTitle}
           </h1>
 
           <p className="font-body-lg text-body-lg text-on-surface-variant mb-8">
-            {t.heroSubtitle}
+            {heroItem?.subtitle || t.heroSubtitle}
           </p>
 
           <div className="flex flex-wrap justify-center items-center gap-3 sm:gap-4">
             <Link
-              href="/login"
+              href={heroItem?.cta_href || "/login"}
               className="inline-flex items-center gap-2 px-6 py-3.5 rounded-lg bg-primary hover:bg-primary-container text-on-primary font-label-lg text-label-lg shadow-md transition-all"
             >
-              <span>Mulai Sekarang (Daftar / Masuk)</span>
+              <span>{heroItem?.cta_label || "Mulai Sekarang (Daftar / Masuk)"}</span>
               <span className="material-symbols-outlined text-[18px]">
                 arrow_forward
               </span>
