@@ -609,6 +609,50 @@ export default function InstitutionDetailPage() {
               </div>
             )}
 
+            {/* Riwayat Tagihan Sekolah */}
+            <section className="bg-surface-container-lowest rounded-xl p-6 shadow-sm border border-outline-variant/20 space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="font-headline-sm text-primary font-bold">
+                  Riwayat Tagihan
+                </h2>
+                <Link
+                  href="/admin/billing"
+                  className="text-xs font-semibold text-secondary hover:underline"
+                >
+                  Kelola →
+                </Link>
+              </div>
+              {invoices.length === 0 ? (
+                <p className="text-xs text-on-surface-variant">
+                  Belum ada invoice untuk sekolah ini.
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {invoices.map((inv) => (
+                    <div
+                      key={inv.id}
+                      className="p-3 rounded-lg bg-surface-container-low text-xs space-y-1"
+                    >
+                      <div className="flex items-center justify-between font-bold text-primary">
+                        <span className="font-mono">{inv.invoice_number}</span>
+                        <span>{inv.status}</span>
+                      </div>
+                      <div className="text-on-surface-variant">
+                        {inv.plan_name} • {inv.period_label}
+                      </div>
+                      <div className="font-mono font-bold text-secondary">
+                        {new Intl.NumberFormat("id-ID", {
+                          style: "currency",
+                          currency: "IDR",
+                          maximumFractionDigits: 0,
+                        }).format(inv.amount_idr)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
             {/* Add Member to This School */}
             <section className="bg-surface-container-lowest rounded-xl p-6 shadow-sm border border-outline-variant/20 space-y-3">
               <h2 className="font-headline-sm text-primary font-bold">
@@ -702,9 +746,8 @@ export default function InstitutionDetailPage() {
               </div>
             </section>
 
-            {/* Users & Invoices */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              <section className="lg:col-span-8 bg-surface-container-lowest rounded-xl p-6 shadow-sm border border-outline-variant/20 space-y-4">
+            {/* Users */}
+            <section className="bg-surface-container-lowest rounded-xl p-6 shadow-sm border border-outline-variant/20 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <h2 className="font-headline-sm text-primary font-bold">
                     Daftar Anggota Sekolah ({filteredUsers.length})
@@ -866,50 +909,6 @@ export default function InstitutionDetailPage() {
                   </div>
                 )}
               </section>
-
-              <aside className="lg:col-span-4 bg-surface-container-lowest rounded-xl p-6 shadow-sm border border-outline-variant/20 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h2 className="font-headline-sm text-primary font-bold">
-                    Riwayat Tagihan
-                  </h2>
-                  <Link
-                    href="/admin/billing"
-                    className="text-xs font-semibold text-secondary hover:underline"
-                  >
-                    Kelola →
-                  </Link>
-                </div>
-                {invoices.length === 0 ? (
-                  <p className="text-xs text-on-surface-variant">
-                    Belum ada invoice untuk sekolah ini.
-                  </p>
-                ) : (
-                  <div className="space-y-2">
-                    {invoices.map((inv) => (
-                      <div
-                        key={inv.id}
-                        className="p-3 rounded-lg bg-surface-container-low text-xs space-y-1"
-                      >
-                        <div className="flex items-center justify-between font-bold text-primary">
-                          <span className="font-mono">{inv.invoice_number}</span>
-                          <span>{inv.status}</span>
-                        </div>
-                        <div className="text-on-surface-variant">
-                          {inv.plan_name} • {inv.period_label}
-                        </div>
-                        <div className="font-mono font-bold text-secondary">
-                          {new Intl.NumberFormat("id-ID", {
-                            style: "currency",
-                            currency: "IDR",
-                            maximumFractionDigits: 0,
-                          }).format(inv.amount_idr)}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </aside>
-            </div>
           </>
         )}
       </div>
