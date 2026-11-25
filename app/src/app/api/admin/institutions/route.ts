@@ -175,7 +175,13 @@ export async function GET(req: NextRequest) {
       query = query.ilike("name", `%${access.ownInstitution}%`);
     }
 
-    const { data, error } = await query;
+    const [{ data, error }, { data: allInvoices }] = await Promise.all([
+      query,
+      supabase
+        .from("invoices")
+        .select("institution_id, institution_name, plan_name, status, created_at")
+        .order("created_at", { ascending: false }),
+    ]);
 
     if (error) {
       const tableMissing =
@@ -187,8 +193,30 @@ export async function GET(req: NextRequest) {
       );
     }
 
+    const planMap = new Map<string, string>();
+    const planNameMap = new Map<string, string>();
+    for (const inv of allInvoices ?? []) {
+      if (inv.status !== "Dibatalkan") {
+        if (inv.institution_id && !planMap.has(inv.institution_id)) {
+          planMap.set(inv.institution_id, inv.plan_name);
+        }
+        const lowerName = (inv.institution_name ?? "").trim().toLowerCase();
+        if (lowerName && !planNameMap.has(lowerName)) {
+          planNameMap.set(lowerName, inv.plan_name);
+        }
+      }
+    }
+
+    const enriched = (data ?? []).map((inst) => ({
+      ...inst,
+      plan_name:
+        planMap.get(inst.id) ||
+        planNameMap.get(inst.name.trim().toLowerCase()) ||
+        "Starter Ujian Sekolah",
+    }));
+
     return NextResponse.json({
-      institutions: data ?? [],
+      institutions: enriched,
       isOwner: access.isOwner,
       canMultiSchool: access.canMultiSchool,
       activePlan: access.activePlan,
@@ -224,6 +252,9 @@ export async function POST(req: NextRequest) {
       city?: string;
       address?: string;
       contactEmail?: string;
+      selectedPlan?: string;
+      billingCycle?: string;
+      invoiceStatus?: "Lunas" | "Belum Lunas";
       createAdmin?: boolean;
       adminName?: string;
       adminEmail?: string;
@@ -265,6 +296,55 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
+
+    // Auto-create initial invoice for the selected plan
+    const PLAN_DEFAULTS: Record<
+      string,
+      { quota: number; amount: number; cycle: string }
+    > = {
+      "Starter Ujian Sekolah": {
+        quota: 150,
+        amount: 750000,
+        cycle: "Per Bulan",
+      },
+      "Pro Ujian + AI Proctoring": {
+        quota: 500,
+        amount: 1750000,
+        cycle: "Per Bulan",
+      },
+      "Enterprise Kampus & Dinas": {
+        quota: 3000,
+        amount: 7500000,
+        cycle: "Per Semester",
+      },
+    };
+
+    const selectedPlan = (body.selectedPlan ?? "Starter Ujian Sekolah").trim();
+    const planMeta = PLAN_DEFAULTS[selectedPlan] ?? {
+      quota: 150,
+      amount: 750000,
+      cycle: "Per Bulan",
+    };
+    const invStatus =
+      body.invoiceStatus === "Belum Lunas" ? "Belum Lunas" : "Lunas";
+    const invCycle = (body.billingCycle ?? planMeta.cycle).trim();
+    const invNumber = `INV-${new Date().getFullYear()}${String(
+      new Date().getMonth() + 1
+    ).padStart(2, "0")}-${Math.floor(1000 + Math.random() * 9000)}`;
+
+    await supabase.from("invoices").insert({
+      invoice_number: invNumber,
+      institution_id: institution.id,
+      institution_name: name,
+      plan_name: selectedPlan,
+      period_label: invCycle,
+      student_quota: planMeta.quota,
+      amount_idr: planMeta.amount,
+      status: invStatus,
+      paid_at: invStatus === "Lunas" ? new Date().toISOString() : null,
+      notes: `Paket otomatis terdaftar saat pendaftaran sekolah oleh Superadmin (${selectedPlan})`,
+      created_by: user.id,
+    });
 
     let createdAdmin: { id: string; email: string; name: string } | null = null;
     let adminWarning: string | null = null;
@@ -320,7 +400,11 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json(
-      { institution, createdAdmin, adminWarning },
+      {
+        institution: { ...institution, plan_name: selectedPlan },
+        createdAdmin,
+        adminWarning,
+      },
       { status: 201 }
     );
   } catch {

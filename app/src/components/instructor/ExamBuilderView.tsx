@@ -1,16 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { getInstructorNav } from "@/app/instructor/nav";
 import { DashboardShell } from "@/components/DashboardShell";
 import { useAuthUser } from "@/hooks/useAuthUser";
 import { parseQtiImport } from "@/lib/qti";
-import { syncExamToSupabase } from "@/lib/supabase/dbSync";
+import {
+  fetchExamsFromSupabase,
+  syncExamToSupabase,
+} from "@/lib/supabase/dbSync";
 import { type ExamQuestion, useExamStore } from "@/store/examStore";
 
 export function ExamBuilderView({ examId }: { examId?: string }) {
-  const { exams, addOrUpdateExam } = useExamStore();
+  const { exams, addOrUpdateExam, setExams } = useExamStore();
   const { profile } = useAuthUser(
     "Dr. Ratna Dewi, M.Kom.",
     "NUPTK / NIDN: 0014088702"
@@ -47,6 +50,31 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
   const [dragIdx, setDragIdx] = useState<number | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [publishedMsg, setPublishedMsg] = useState<string | null>(null);
+
+  // A builder opened directly by URL must use the current remote question bank,
+  // not only the last Zustand-persisted snapshot in this browser.
+  useEffect(() => {
+    if (!examId) return;
+    let active = true;
+    fetchExamsFromSupabase().then((rows) => {
+      if (!active || !rows) return;
+      setExams(rows);
+      const remoteExam = rows.find((item) => item.id === examId);
+      if (!remoteExam) return;
+      setTitle(remoteExam.title);
+      setLevel(remoteExam.level);
+      setDuration(remoteExam.durationMinutes);
+      setProctoring(remoteExam.proctoring);
+      setRandomize(remoteExam.randomize);
+      setAccessCode(remoteExam.accessCode);
+      setStartsAt(remoteExam.startsAt?.slice(0, 16) ?? "");
+      setEndsAt(remoteExam.endsAt?.slice(0, 16) ?? "");
+      setQuestions(remoteExam.questions);
+    });
+    return () => {
+      active = false;
+    };
+  }, [examId, setExams]);
 
   const moveUp = (idx: number) => {
     if (idx === 0) return;

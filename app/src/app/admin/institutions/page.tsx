@@ -15,6 +15,7 @@ interface InstitutionRow {
   address: string;
   contact_email: string;
   status: "Aktif" | "Nonaktif";
+  plan_name?: string;
   created_at: string;
 }
 
@@ -35,6 +36,10 @@ export default function AdminInstitutionsPage() {
   // Create form state
   const [name, setName] = useState("");
   const [level, setLevel] = useState<InstitutionRow["level"]>("SMA/SMU");
+  const [selectedPlan, setSelectedPlan] = useState("Starter Ujian Sekolah");
+  const [invoiceStatus, setInvoiceStatus] = useState<"Lunas" | "Belum Lunas">(
+    "Lunas"
+  );
   const [npsn, setNpsn] = useState("");
   const [city, setCity] = useState("");
   const [contactEmail, setContactEmail] = useState("");
@@ -100,6 +105,8 @@ export default function AdminInstitutionsPage() {
           city: city.trim(),
           address: address.trim(),
           contactEmail: contactEmail.trim(),
+          selectedPlan,
+          invoiceStatus,
           createAdmin,
           adminName: adminName.trim(),
           adminEmail: adminEmail.trim(),
@@ -363,6 +370,72 @@ export default function AdminInstitutionsPage() {
               />
             </div>
 
+            {/* Paket Langganan & Status Tagihan Awal */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-xl bg-surface-container-low border border-secondary/20">
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-primary">
+                  Paket Langganan Sekolah (Mempengaruhi Fitur &amp; Kuota)
+                </label>
+                <select
+                  value={selectedPlan}
+                  onChange={(e) => setSelectedPlan(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-lg bg-surface-container-lowest text-sm font-semibold"
+                >
+                  <option value="Starter Ujian Sekolah">
+                    Starter Ujian Sekolah — Rp 750.000 / bln (Kuota 150 Siswa • CBT Standar)
+                  </option>
+                  <option value="Pro Ujian + AI Proctoring">
+                    Pro Ujian + AI Proctoring — Rp 1.750.000 / bln (Kuota 500 Siswa • AI Proctoring)
+                  </option>
+                  <option value="Enterprise Kampus & Dinas">
+                    Enterprise Kampus &amp; Dinas — Rp 7.500.000 / smt (Kuota 3.000 Siswa • Multi-Sekolah)
+                  </option>
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-primary">
+                  Status Paket / Tagihan Pertama
+                </label>
+                <select
+                  value={invoiceStatus}
+                  onChange={(e) =>
+                    setInvoiceStatus(e.target.value as "Lunas" | "Belum Lunas")
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-lg bg-surface-container-lowest text-sm font-semibold"
+                >
+                  <option value="Lunas">Lunas (Langsung Aktif Penuh)</option>
+                  <option value="Belum Lunas">
+                    Belum Lunas (Trial / Menunggu Pembayaran)
+                  </option>
+                </select>
+              </div>
+
+              <div className="sm:col-span-2 pt-1 text-xs text-on-surface-variant flex items-center gap-1.5">
+                <span className="material-symbols-outlined text-[16px] text-secondary">
+                  info
+                </span>
+                {selectedPlan.includes("Enterprise") ? (
+                  <span>
+                    <strong>Paket Enterprise:</strong> Mengaktifkan fitur{" "}
+                    <strong>Multi-Sekolah / Multi-Fakultas</strong>, kuota 3.000
+                    siswa, dan seluruh fitur AI Proctoring.
+                  </span>
+                ) : selectedPlan.includes("Pro") ? (
+                  <span>
+                    <strong>Paket Pro:</strong> Mengaktifkan AI Proctoring Live,
+                    kamera + VAD audio, dan kuota 500 siswa (Mode Sekolah
+                    Tunggal).
+                  </span>
+                ) : (
+                  <span>
+                    <strong>Paket Starter:</strong> Ujian CBT terjadwal, bank
+                    soal, dan kuota 150 siswa (Mode Sekolah Tunggal).
+                  </span>
+                )}
+              </div>
+            </div>
+
             <div className="p-4 rounded-xl bg-surface-container-low space-y-3">
               <label className="flex items-center gap-2 text-sm font-bold text-primary cursor-pointer">
                 <input
@@ -463,6 +536,7 @@ export default function AdminInstitutionsPage() {
                   <tr className="border-b border-outline-variant/40 text-xs uppercase text-on-surface-variant">
                     <th className="py-3 pr-3">Nama Sekolah / Kampus</th>
                     <th className="py-3 pr-3">Jenjang</th>
+                    <th className="py-3 pr-3">Paket Langganan</th>
                     <th className="py-3 pr-3">NPSN / Kode</th>
                     <th className="py-3 pr-3">Kota &amp; Kontak</th>
                     <th className="py-3 pr-3">Status</th>
@@ -517,6 +591,23 @@ export default function AdminInstitutionsPage() {
                           ) : (
                             inst.level
                           )}
+                        </td>
+                        <td className="py-3 pr-3 text-xs">
+                          <span
+                            className={`px-2.5 py-0.5 rounded text-[11px] font-bold ${
+                              (inst.plan_name ?? "")
+                                .toLowerCase()
+                                .includes("enterprise")
+                                ? "bg-primary-container text-on-primary-container"
+                                : (inst.plan_name ?? "")
+                                    .toLowerCase()
+                                    .includes("pro")
+                                ? "bg-secondary-fixed text-on-secondary-fixed"
+                                : "bg-surface-container-high text-on-surface"
+                            }`}
+                          >
+                            {inst.plan_name || "Starter Ujian Sekolah"}
+                          </span>
                         </td>
                         <td className="py-3 pr-3 font-mono text-xs">
                           {isEditing ? (

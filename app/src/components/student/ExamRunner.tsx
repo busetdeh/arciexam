@@ -19,9 +19,9 @@ export function ExamRunner({ examId }: { examId?: string }) {
   const { profile } = useAuthUser("M. Rayhan Al-Farisi", "Peserta Ujian");
 
   const exam =
-    exams.find((e) => e.id === examId) ??
-    exams.find((e) => e.status === "Published") ??
-    exams[0];
+    examId
+      ? exams.find((e) => e.id === examId)
+      : exams.find((e) => e.status === "Published") ?? exams[0];
 
   const [sessionId] = useState(
     () => `stu-${Math.random().toString(36).slice(2, 8)}`
@@ -51,6 +51,9 @@ export function ExamRunner({ examId }: { examId?: string }) {
   const [submitted, setSubmitted] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [accessCodeInput, setAccessCodeInput] = useState("");
+  const [examLoading, setExamLoading] = useState(
+    Boolean(examId && !exams.some((item) => item.id === examId))
+  );
   const attemptIdRef = useRef("");
 
   // Live Proctoring states
@@ -66,12 +69,41 @@ export function ExamRunner({ examId }: { examId?: string }) {
   const channelRef = useRef<RealtimeChannel | null>(null);
   const questionTimingsRef = useRef<Record<string, number>>({});
 
-  // Fetch latest exams from Supabase on mount
+  // Fetch the latest bank of exams. When an ID is supplied, never render a
+  // different fallback exam while the requested exam is being hydrated.
   useEffect(() => {
-    fetchExamsFromSupabase().then((rows) => {
-      if (rows && rows.length > 0) setExams(rows);
-    });
-  }, [setExams]);
+    let active = true;
+    fetchExamsFromSupabase()
+      .then((rows) => {
+        if (!active) return;
+        if (rows && rows.length > 0) {
+          const requestedExam = examId
+            ? rows.find((item) => item.id === examId)
+            : undefined;
+          if (requestedExam) {
+            setSecondsLeft(requestedExam.durationMinutes * 60);
+            try {
+              const saved = localStorage.getItem(
+                `arci-draft-${requestedExam.id}`
+              );
+              const parsed = saved
+                ? (JSON.parse(saved) as Record<string, string>)
+                : {};
+              setAnswers(parsed && typeof parsed === "object" ? parsed : {});
+            } catch {
+              setAnswers({});
+            }
+          }
+          setExams(rows);
+        }
+      })
+      .finally(() => {
+        if (active) setExamLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [examId, setExams]);
 
   // Initialize stable draft attempt ID
   useEffect(() => {
@@ -404,6 +436,16 @@ export function ExamRunner({ examId }: { examId?: string }) {
       document.removeEventListener("visibilitychange", handleVisibility);
   }, [sessionId, exam?.id, profile.fullName, profile.id, profile.isDemo]);
 
+  if (examLoading) {
+    return (
+      <div className="min-h-screen bg-surface flex items-center justify-center p-6 text-center">
+        <p className="text-sm font-semibold text-on-surface-variant animate-pulse">
+          Memuat bank soal ujian terbaru...
+        </p>
+      </div>
+    );
+  }
+
   if (!exam || exam.questions.length === 0) {
     return (
       <div className="min-h-screen bg-surface flex flex-col items-center justify-center p-6 text-center space-y-4">
@@ -444,6 +486,12 @@ export function ExamRunner({ examId }: { examId?: string }) {
     if (submitting) return;
     setSubmitting(true);
     setSubmitError(null);
+
+    if (!exam) {
+      setSubmitError("Ujian belum selesai dimuat. Silakan coba lagi.");
+      setSubmitting(false);
+      return;
+    }
 
     // Demo accounts are stored locally and do not have a Supabase session.
     // Keep the demo flow usable without weakening the authenticated API path.
