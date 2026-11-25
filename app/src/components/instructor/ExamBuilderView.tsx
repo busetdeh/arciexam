@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { DashboardShell, type NavItem } from "@/components/DashboardShell";
+import { useAuthUser } from "@/hooks/useAuthUser";
 import { syncExamToSupabase } from "@/lib/supabase/dbSync";
 import { type ExamQuestion, useExamStore } from "@/store/examStore";
 
@@ -16,6 +17,10 @@ const INSTRUCTOR_NAV: NavItem[] = [
 
 export function ExamBuilderView({ examId }: { examId?: string }) {
   const { exams, addOrUpdateExam } = useExamStore();
+  const { profile } = useAuthUser(
+    "Dr. Ratna Dewi, M.Kom.",
+    "NUPTK / NIDN: 0014088702"
+  );
   const existing = examId ? exams.find((e) => e.id === examId) : undefined;
 
   const [id] = useState(
@@ -151,7 +156,10 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
       questions,
     };
     addOrUpdateExam(payload);
-    const synced = await syncExamToSupabase(payload);
+    const synced = await syncExamToSupabase(
+      payload,
+      profile.isDemo ? undefined : profile.id
+    );
     setPublishedMsg(
       status === "Published"
         ? `Ujian "${title}" diterbitkan${

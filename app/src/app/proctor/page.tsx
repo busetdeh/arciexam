@@ -275,7 +275,6 @@ export default function ProctorConsolePage() {
                     >
                       <div className="aspect-video rounded-lg bg-primary-container text-on-primary overflow-hidden flex flex-col items-center justify-center relative">
                         {snapshots[stu.sessionId] ? (
-                          // eslint-disable-next-line @next/next/no-img-element
                           <img
                             src={snapshots[stu.sessionId]}
                             alt={`Kamera ${stu.name}`}

@@ -25,7 +25,6 @@ export default function AdminDashboardPage() {
     exams,
     attempts,
     proctorLogs,
-    addUser,
     updateUserRole,
     toggleUserStatus,
     toggleStudentMgmtPermission,
@@ -58,9 +57,15 @@ export default function AdminDashboardPage() {
 
   const [newName, setNewName] = useState("");
   const [newEmail, setNewEmail] = useState("");
+  const [newPassword, setNewPassword] = useState("Password123!");
   const [newRole, setNewRole] =
     useState<ManagedUser["role"]>("Siswa / Mahasiswa");
   const [newUnit, setNewUnit] = useState("SMAN 1 Jakarta");
+  const [creatingUser, setCreatingUser] = useState(false);
+  const [actionMsg, setActionMsg] = useState<{
+    type: "ok" | "err";
+    text: string;
+  } | null>(null);
 
   const filteredUsers = users.filter((u) => {
     const matchQ =
@@ -70,18 +75,95 @@ export default function AdminDashboardPage() {
     return matchQ && matchR;
   });
 
-  function handleAddUser(e: React.FormEvent) {
+  async function handleAddUser(e: React.FormEvent) {
     e.preventDefault();
-    if (!newName.trim() || !newEmail.trim()) return;
-    addUser({
-      name: newName.trim(),
-      email: newEmail.trim(),
-      role: newRole,
-      unit: newUnit.trim() || "Institusi",
-      status: "Aktif",
+    if (!newName.trim() || !newEmail.trim() || creatingUser) return;
+    setActionMsg(null);
+    setCreatingUser(true);
+
+    try {
+      const res = await fetch("/api/admin/users", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: newName.trim(),
+          email: newEmail.trim(),
+          password: newPassword,
+          role: newRole,
+          unit: newUnit.trim() || "Institusi",
+        }),
+      });
+      const data = (await res.json()) as {
+        error?: string;
+        user?: ManagedUser;
+      };
+      if (!res.ok || !data.user) {
+        setActionMsg({
+          type: "err",
+          text: data.error ?? "Gagal membuat pengguna di Supabase.",
+        });
+        setCreatingUser(false);
+        return;
+      }
+
+      setUsers([data.user, ...users]);
+      setNewName("");
+      setNewEmail("");
+      setActionMsg({
+        type: "ok",
+        text: `Pengguna ${data.user.name} berhasil dibuat di Supabase Auth & Profiles.`,
+      });
+    } catch {
+      setActionMsg({
+        type: "err",
+        text: "Gagal menghubungi server untuk membuat pengguna.",
+      });
+    } finally {
+      setCreatingUser(false);
+    }
+  }
+
+  async function handleRoleChange(userId: string, nextRole: ManagedUser["role"]) {
+    setActionMsg(null);
+    const ok = await updateManagedUserInSupabase(userId, { role: nextRole });
+    if (!ok) {
+      setActionMsg({
+        type: "err",
+        text: "Gagal memperbarui peran pengguna di database (periksa izin/koneksi).",
+      });
+      return;
+    }
+    updateUserRole(userId, nextRole);
+    setActionMsg({ type: "ok", text: "Peran pengguna diperbarui di database." });
+  }
+
+  async function handleToggleBackup(u: ManagedUser) {
+    setActionMsg(null);
+    const ok = await updateManagedUserInSupabase(u.id, {
+      canManageStudents: !u.canManageStudents,
     });
-    setNewName("");
-    setNewEmail("");
+    if (!ok) {
+      setActionMsg({
+        type: "err",
+        text: "Gagal memperbarui izin Guru Backup di database.",
+      });
+      return;
+    }
+    toggleStudentMgmtPermission(u.id);
+  }
+
+  async function handleToggleStatus(u: ManagedUser) {
+    setActionMsg(null);
+    const nextStatus = u.status === "Aktif" ? "Nonaktif" : "Aktif";
+    const ok = await updateManagedUserInSupabase(u.id, { status: nextStatus });
+    if (!ok) {
+      setActionMsg({
+        type: "err",
+        text: "Gagal memperbarui status pengguna di database.",
+      });
+      return;
+    }
+    toggleUserStatus(u.id);
   }
 
   return (
@@ -146,11 +228,24 @@ export default function AdminDashboardPage() {
 
         {/* Add User Form */}
         <section className="bg-surface-container-lowest rounded-xl p-6 shadow-sm border border-outline-variant/20 space-y-3">
-          <h2 className="font-headline-sm text-primary font-bold">
-            Tambah Pengguna Baru
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-headline-sm text-primary font-bold">
+              Tambah Pengguna Baru (Supabase Auth &amp; Profiles)
+            </h2>
+            {actionMsg && (
+              <span
+                className={`px-3 py-1 rounded-lg text-xs font-semibold ${
+                  actionMsg.type === "ok"
+                    ? "bg-tertiary-fixed text-on-tertiary-fixed"
+                    : "bg-error-container text-on-error-container"
+                }`}
+              >
+                {actionMsg.text}
+              </span>
+            )}
+          </div>
           <form
-            className="grid grid-cols-1 sm:grid-cols-5 gap-3"
+            className="grid grid-cols-1 sm:grid-cols-6 gap-3"
             onSubmit={handleAddUser}
           >
             <input
@@ -167,6 +262,15 @@ export default function AdminDashboardPage() {
               value={newEmail}
               onChange={(e) => setNewEmail(e.target.value)}
               placeholder="Email"
+              className="px-3 py-2 rounded-lg bg-surface-container-low text-sm"
+            />
+            <input
+              required
+              minLength={6}
+              type="password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              placeholder="Sandi Awal (min 6)"
               className="px-3 py-2 rounded-lg bg-surface-container-low text-sm"
             />
             <select
@@ -250,11 +354,12 @@ export default function AdminDashboardPage() {
                       <td className="py-3 pr-3">
                         <select
                           value={u.role}
-                          onChange={(e) => {
-                            const nextRole = e.target.value as ManagedUser["role"];
-                            updateUserRole(u.id, nextRole);
-                            updateManagedUserInSupabase(u.id, { role: nextRole });
-                          }}
+                          onChange={(e) =>
+                            handleRoleChange(
+                              u.id,
+                              e.target.value as ManagedUser["role"]
+                            )
+                          }
                           className="px-2 py-1 rounded bg-surface-container-low text-xs font-semibold"
                         >
                           <option value="Siswa / Mahasiswa">
@@ -272,12 +377,7 @@ export default function AdminDashboardPage() {
                         {u.role === "Guru / Dosen" ? (
                           <button
                             type="button"
-                            onClick={() => {
-                              toggleStudentMgmtPermission(u.id);
-                              updateManagedUserInSupabase(u.id, {
-                                canManageStudents: !u.canManageStudents,
-                              });
-                            }}
+                            onClick={() => handleToggleBackup(u)}
                             className={`px-2 py-0.5 rounded text-[11px] font-bold transition-colors ${
                               u.canManageStudents
                                 ? "bg-secondary-fixed text-on-secondary-fixed"
@@ -301,12 +401,7 @@ export default function AdminDashboardPage() {
                       <td className="py-3">
                         <button
                           type="button"
-                          onClick={() => {
-                            toggleUserStatus(u.id);
-                            updateManagedUserInSupabase(u.id, {
-                              status: u.status === "Aktif" ? "Nonaktif" : "Aktif",
-                            });
-                          }}
+                          onClick={() => handleToggleStatus(u)}
                           className={`px-2.5 py-0.5 rounded text-xs font-bold ${
                             u.status === "Aktif"
                               ? "bg-tertiary-fixed text-on-tertiary-fixed"

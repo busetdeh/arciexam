@@ -275,6 +275,40 @@ export async function updateManagedUserInSupabase(
   }
 }
 
+export async function fetchAttemptByIdFromSupabase(
+  attemptId: string
+): Promise<ExamAttempt | null> {
+  try {
+    const supabase = getClient();
+    const { data, error } = await supabase
+      .from("exam_attempts")
+      .select("*, exams(title)")
+      .eq("id", attemptId)
+      .neq("sha256", "DRAFT")
+      .maybeSingle();
+    if (error || !data) return null;
+    return {
+      id: data.id,
+      examId: data.exam_id,
+      examTitle: data.exams?.title ?? data.exam_id,
+      studentName: data.student_name ?? "Peserta",
+      submittedAt: new Date(data.submitted_at).toLocaleString("id-ID", {
+        dateStyle: "medium",
+        timeStyle: "short",
+      }),
+      answers: data.answers ?? {},
+      score: data.score ?? 0,
+      correctCount: data.correct_count ?? 0,
+      totalQuestions: data.total_questions ?? 0,
+      integrityScore: data.integrity_score ?? 100,
+      sha256: data.sha256 ?? "",
+      regradeRequested: Boolean(data.regrade_requested),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function requestRegradeInSupabase(attemptId: string): Promise<boolean> {
   try {
     const supabase = getClient();

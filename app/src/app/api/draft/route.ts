@@ -39,6 +39,23 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false, error: "Forbidden" }, { status: 403 });
     }
 
+    // Prevent overwriting an already finalized attempt or saving draft after final submission
+    const { data: existingFinal } = await supabase
+      .from("exam_attempts")
+      .select("id, sha256")
+      .eq("user_id", user.id)
+      .or(`id.eq.${body.attemptId},exam_id.eq.${body.examId}`)
+      .neq("sha256", "DRAFT")
+      .limit(1)
+      .maybeSingle();
+
+    if (existingFinal) {
+      return NextResponse.json(
+        { ok: false, error: "Ujian sudah final dan tidak dapat ditimpa oleh draft" },
+        { status: 409 }
+      );
+    }
+
     const { error } = await supabase.from("exam_attempts").upsert(
       {
         id: body.attemptId,

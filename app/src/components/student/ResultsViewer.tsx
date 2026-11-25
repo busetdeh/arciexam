@@ -1,7 +1,12 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import { DashboardShell, type NavItem } from "@/components/DashboardShell";
+import {
+  fetchAttemptByIdFromSupabase,
+  requestRegradeInSupabase,
+} from "@/lib/supabase/dbSync";
 import { useExamStore } from "@/store/examStore";
 
 const STUDENT_NAV: NavItem[] = [
@@ -11,7 +16,16 @@ const STUDENT_NAV: NavItem[] = [
 ];
 
 export function ResultsViewer({ attemptId }: { attemptId?: string }) {
-  const { attempts, requestRegrade } = useExamStore();
+  const { attempts, requestRegrade, recordServerAttempt } = useExamStore();
+  const [regradeError, setRegradeError] = useState<string | null>(null);
+  const [regrading, setRegrading] = useState(false);
+
+  useEffect(() => {
+    if (!attemptId) return;
+    fetchAttemptByIdFromSupabase(attemptId).then((remote) => {
+      if (remote) recordServerAttempt(remote);
+    });
+  }, [attemptId, recordServerAttempt]);
 
   const attempt =
     attempts.find((a) => a.id === attemptId) ?? attempts[0];
@@ -120,23 +134,44 @@ export function ResultsViewer({ attemptId }: { attemptId?: string }) {
               Ajukan peninjauan ulang (re-grade) jika ada ketidaksesuaian soal.
             </p>
           </div>
-          <div className="flex flex-wrap gap-3">
-            <button
-              type="button"
-              disabled={attempt.regradeRequested}
-              onClick={() => requestRegrade(attempt.id)}
-              className="px-4 py-2.5 rounded-lg bg-surface-container hover:bg-surface-container-high disabled:opacity-60 text-primary font-label-lg text-xs font-bold transition-colors"
-            >
-              {attempt.regradeRequested
-                ? "Pengajuan Re-grade Terkirim ✓"
-                : "Ajukan Re-grade"}
-            </button>
-            <Link
-              href="/student"
-              className="px-4 py-2.5 rounded-lg bg-primary text-on-primary font-label-lg text-xs font-bold"
-            >
-              Kembali ke Dasbor
-            </Link>
+          <div className="flex flex-col items-end gap-2">
+            <div className="flex flex-wrap gap-3">
+              <button
+                type="button"
+                disabled={attempt.regradeRequested || regrading}
+                onClick={async () => {
+                  setRegradeError(null);
+                  setRegrading(true);
+                  const ok = await requestRegradeInSupabase(attempt.id);
+                  setRegrading(false);
+                  if (!ok) {
+                    setRegradeError(
+                      "Gagal mengirim pengajuan re-grade ke database."
+                    );
+                    return;
+                  }
+                  requestRegrade(attempt.id);
+                }}
+                className="px-4 py-2.5 rounded-lg bg-surface-container hover:bg-surface-container-high disabled:opacity-60 text-primary font-label-lg text-xs font-bold transition-colors"
+              >
+                {attempt.regradeRequested
+                  ? "Pengajuan Re-grade Terkirim ✓"
+                  : regrading
+                  ? "Mengirim..."
+                  : "Ajukan Re-grade"}
+              </button>
+              <Link
+                href="/student"
+                className="px-4 py-2.5 rounded-lg bg-primary text-on-primary font-label-lg text-xs font-bold"
+              >
+                Kembali ke Dasbor
+              </Link>
+            </div>
+            {regradeError && (
+              <span className="text-xs font-semibold text-error">
+                {regradeError}
+              </span>
+            )}
           </div>
         </div>
       </div>

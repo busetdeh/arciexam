@@ -266,7 +266,8 @@ export function AnalyticsView({ examId }: { examId?: string }) {
                         <th className="py-3 pr-4">Kode</th>
                         <th className="py-3 pr-4">Bagian</th>
                         <th className="py-3 pr-4">Bobot</th>
-                        <th className="py-3">Akurasi Peserta</th>
+                        <th className="py-3 pr-4">Akurasi Peserta</th>
+                        <th className="py-3">Discrimination (D)</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-outline-variant/20">
@@ -280,6 +281,22 @@ export function AnalyticsView({ examId }: { examId?: string }) {
                                 (correctCount / examAttempts.length) * 100
                               )
                             : 0;
+                        let discLabel = "—";
+                        if (examAttempts.length >= 2) {
+                          const sorted = [...examAttempts].sort(
+                            (a, b) => b.score - a.score
+                          );
+                          const k = Math.max(1, Math.round(sorted.length * 0.27));
+                          const upper = sorted.slice(0, k);
+                          const lower = sorted.slice(-k);
+                          const uRate =
+                            upper.filter((a) => a.answers[q.id] === q.correctOption)
+                              .length / upper.length;
+                          const lRate =
+                            lower.filter((a) => a.answers[q.id] === q.correctOption)
+                              .length / lower.length;
+                          discLabel = (uRate - lRate).toFixed(2);
+                        }
                         return (
                           <tr key={q.id}>
                             <td className="py-3 pr-4 font-mono font-bold text-secondary">
@@ -289,10 +306,13 @@ export function AnalyticsView({ examId }: { examId?: string }) {
                               {q.section}
                             </td>
                             <td className="py-3 pr-4">{q.points} Poin</td>
-                            <td className="py-3 font-bold text-on-tertiary-container">
+                            <td className="py-3 pr-4 font-bold text-on-tertiary-container">
                               {examAttempts.length > 0
                                 ? `${pct}%`
                                 : "Belum ada data"}
+                            </td>
+                            <td className="py-3 font-mono text-xs font-bold text-primary">
+                              {discLabel}
                             </td>
                           </tr>
                         );
