@@ -260,8 +260,40 @@ create policy "institutions_admin_all" on public.institutions
   for all using (public.get_my_role() = 'admin');
 
 -- ============================================================
+-- INVOICES (Tagihan & Reporting Institusi)
+-- ============================================================
+create table if not exists public.invoices (
+  id uuid primary key default gen_random_uuid(),
+  invoice_number text not null unique,
+  institution_id uuid references public.institutions(id) on delete set null,
+  institution_name text not null,
+  plan_name text not null default 'Paket Institusi',
+  period_label text not null default '',
+  student_quota int not null default 100,
+  amount_idr bigint not null default 0,
+  due_date date,
+  status text not null default 'Belum Lunas'
+    check (status in ('Belum Lunas', 'Lunas', 'Jatuh Tempo', 'Dibatalkan')),
+  paid_at timestamptz,
+  notes text default '',
+  created_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz default now(),
+  updated_at timestamptz default now()
+);
+
+drop trigger if exists invoices_updated_at on public.invoices;
+create trigger invoices_updated_at before update on public.invoices
+  for each row execute function public.set_updated_at();
+
+alter table public.invoices enable row level security;
+
+drop policy if exists "invoices_admin_all" on public.invoices;
+create policy "invoices_admin_all" on public.invoices
+  for all using (public.get_my_role() = 'admin');
+
+-- ============================================================
 -- SCHEMA & TABLE GRANTS
 -- ============================================================
 grant usage on schema public to anon, authenticated, service_role;
-grant select, insert, update, delete on public.profiles, public.exams, public.exam_attempts, public.proctor_logs, public.system_settings, public.institutions to authenticated, service_role;
+grant select, insert, update, delete on public.profiles, public.exams, public.exam_attempts, public.proctor_logs, public.system_settings, public.institutions, public.invoices to authenticated, service_role;
 grant execute on function public.get_my_role() to authenticated, service_role;

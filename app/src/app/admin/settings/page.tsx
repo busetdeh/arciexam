@@ -12,6 +12,7 @@ import { useExamStore } from "@/store/examStore";
 const ADMIN_NAV: NavItem[] = [
   { label: "Dasbor Admin", href: "/admin", icon: "dashboard" },
   { label: "Sekolah & Institusi", href: "/admin/institutions", icon: "apartment" },
+  { label: "Tagihan & Reporting", href: "/admin/billing", icon: "receipt_long" },
   { label: "Pengaturan & Integrasi", href: "/admin/settings", icon: "settings" },
 ];
 
