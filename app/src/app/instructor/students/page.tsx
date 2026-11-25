@@ -2,18 +2,11 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { DashboardShell, type NavItem } from "@/components/DashboardShell";
+import { getInstructorNav } from "@/app/instructor/nav";
+import { DashboardShell } from "@/components/DashboardShell";
 import { useAuthUser } from "@/hooks/useAuthUser";
 import { fetchManagedUsersFromSupabase } from "@/lib/supabase/dbSync";
 import { type ManagedUser, useExamStore } from "@/store/examStore";
-
-const INSTRUCTOR_NAV: NavItem[] = [
-  { label: "Dasbor Guru / Dosen", href: "/instructor", icon: "dashboard" },
-  { label: "Manajemen Siswa", href: "/instructor/students", icon: "group" },
-  { label: "Exam Builder", href: "/instructor/builder", icon: "build" },
-  { label: "Analitik & Hasil", href: "/instructor/analytics", icon: "analytics" },
-  { label: "Konsol Pengawas", href: "/proctor", icon: "videocam" },
-];
 
 export default function InstructorStudentsPage() {
   const { users, setUsers, toggleUserStatus } = useExamStore();
@@ -134,9 +127,9 @@ export default function InstructorStudentsPage() {
   return (
     <DashboardShell
       roleLabel="Pusat Guru / Dosen"
-      userName="Agus Salim, S.Pd."
-      userMeta="NUPTK: 4532761662 • SMAN 1 Jakarta"
-      navItems={INSTRUCTOR_NAV}
+      userName={profile.fullName}
+      userMeta={profile.institution}
+      navItems={getInstructorNav(profile)}
     >
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">

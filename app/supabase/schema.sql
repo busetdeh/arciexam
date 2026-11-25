@@ -15,10 +15,15 @@ create table if not exists public.profiles (
     check (role in ('mahasiswa', 'dosen', 'proctor', 'admin')),
   institution text default '',
   can_manage_students boolean not null default false,
+  is_superadmin boolean not null default false,
   status text not null default 'Aktif' check (status in ('Aktif', 'Nonaktif')),
   created_at timestamptz default now(),
   updated_at timestamptz default now()
 );
+
+-- Migration helper if profiles table already exists:
+-- alter table public.profiles add column if not exists is_superadmin boolean not null default false;
+-- update public.profiles set is_superadmin = true where email = 'guntur@arciexam.com' or role = 'admin' and (institution ilike '%superadmin%' or institution ilike '%pusat%');
 
 create table if not exists public.exams (
   id text primary key,

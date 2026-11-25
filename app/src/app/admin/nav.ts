@@ -22,9 +22,12 @@ export const OPERATOR_NAV: NavItem[] = [
 ];
 
 export function isRootOwner(
-  profile?: Pick<AuthProfile, "email" | "institution"> | null
+  profile?: Partial<
+    Pick<AuthProfile, "email" | "institution" | "isSuperadmin">
+  > | null
 ): boolean {
   if (!profile) return false;
+  if (profile.isSuperadmin === true) return true;
   const email = (profile.email ?? "").trim().toLowerCase();
   const inst = (profile.institution ?? "").trim().toLowerCase();
   return (
@@ -35,13 +38,17 @@ export function isRootOwner(
 }
 
 export function getAdminNav(
-  profile?: Pick<AuthProfile, "email" | "institution"> | null
+  profile?: Partial<
+    Pick<AuthProfile, "email" | "institution" | "isSuperadmin">
+  > | null
 ): NavItem[] {
   return isRootOwner(profile) ? ADMIN_NAV : OPERATOR_NAV;
 }
 
 export function getAdminRoleLabel(
-  profile?: Pick<AuthProfile, "email" | "institution"> | null
+  profile?: Partial<
+    Pick<AuthProfile, "email" | "institution" | "isSuperadmin">
+  > | null
 ): string {
   return isRootOwner(profile) ? "Superadmin / Owner" : "Operator Sekolah";
 }

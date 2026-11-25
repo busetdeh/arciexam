@@ -3,20 +3,14 @@
 import { jsPDF } from "jspdf";
 import { useEffect, useState } from "react";
 import * as XLSX from "xlsx";
-import { DashboardShell, type NavItem } from "@/components/DashboardShell";
+import { getInstructorNav } from "@/app/instructor/nav";
+import { DashboardShell } from "@/components/DashboardShell";
+import { useAuthUser } from "@/hooks/useAuthUser";
 import {
   fetchAttemptsFromSupabase,
   fetchExamsFromSupabase,
 } from "@/lib/supabase/dbSync";
 import { useExamStore } from "@/store/examStore";
-
-const INSTRUCTOR_NAV: NavItem[] = [
-  { label: "Dasbor Guru / Dosen", href: "/instructor", icon: "dashboard" },
-  { label: "Manajemen Siswa", href: "/instructor/students", icon: "group" },
-  { label: "Exam Builder", href: "/instructor/builder", icon: "build" },
-  { label: "Analitik & Hasil", href: "/instructor/analytics", icon: "analytics" },
-  { label: "Konsol Pengawas", href: "/proctor", icon: "videocam" },
-];
 
 type WidgetId = "kpi" | "item_analysis" | "submissions";
 
@@ -29,6 +23,10 @@ const DEFAULT_WIDGETS: { id: WidgetId; label: string; visible: boolean }[] = [
 const LAYOUT_KEY = "arci-analytics-widget-layout";
 
 export function AnalyticsView({ examId }: { examId?: string }) {
+  const { profile } = useAuthUser(
+    "Agus Salim, S.Pd.",
+    "NUPTK: 4532761662 • SMAN 1 Jakarta"
+  );
   const { exams, attempts, setExams, setAttempts } = useExamStore();
   const [selectedId, setSelectedId] = useState(examId ?? exams[0]?.id ?? "");
   const [exportMsg, setExportMsg] = useState<string | null>(null);
@@ -190,9 +188,9 @@ export function AnalyticsView({ examId }: { examId?: string }) {
   return (
     <DashboardShell
       roleLabel="Pusat Guru / Dosen"
-      userName="Agus Salim, S.Pd."
-      userMeta="NUPTK: 4532761662 • SMAN 1 Jakarta"
-      navItems={INSTRUCTOR_NAV}
+      userName={profile.fullName}
+      userMeta={profile.institution}
+      navItems={getInstructorNav(profile)}
     >
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">

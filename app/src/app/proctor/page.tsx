@@ -14,8 +14,6 @@ import { useExamStore } from "@/store/examStore";
 
 const PROCTOR_NAV: NavItem[] = [
   { label: "Konsol Pengawas", href: "/proctor", icon: "videocam" },
-  { label: "Analitik Ujian", href: "/instructor/analytics", icon: "analytics" },
-  { label: "Admin Institusi", href: "/admin", icon: "admin_panel_settings" },
 ];
 
 type StreamFilter = "Semua" | "Anomali" | "Dijeda";

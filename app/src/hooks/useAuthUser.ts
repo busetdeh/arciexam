@@ -12,6 +12,7 @@ export interface AuthProfile {
   role: string;
   institution: string;
   canManageStudents: boolean;
+  isSuperadmin: boolean;
   isDemo: boolean;
 }
 
@@ -90,6 +91,14 @@ export function useAuthUser(fallbackName: string, fallbackMeta: string) {
     };
   }, [supabase]);
 
+  const isSuperadmin = Boolean(
+    user?.app_metadata?.is_superadmin ||
+      user?.app_metadata?.role === "superadmin" ||
+      user?.email?.toLowerCase() === "guntur@arciexam.com" ||
+      dbProfile?.institution?.toLowerCase().includes("arci exam pusat") ||
+      dbProfile?.institution?.toLowerCase().includes("superadmin")
+  );
+
   const profile: AuthProfile = user
     ? {
         id: user.id,
@@ -101,6 +110,7 @@ export function useAuthUser(fallbackName: string, fallbackMeta: string) {
         role: dbProfile?.role || "mahasiswa",
         institution: dbProfile?.institution || fallbackMeta,
         canManageStudents: Boolean(dbProfile?.can_manage_students),
+        isSuperadmin,
         isDemo: false,
       }
     : demoAccount
@@ -112,6 +122,9 @@ export function useAuthUser(fallbackName: string, fallbackMeta: string) {
         institution: `${demoAccount.unit} • ${demoAccount.identifier}`,
         canManageStudents:
           demoAccount.role === "admin" || demoAccount.id === "guru-sma",
+        isSuperadmin:
+          demoAccount.role === "admin" &&
+          demoAccount.unit.toLowerCase().includes("superadmin"),
         isDemo: true,
       }
     : {
@@ -121,6 +134,7 @@ export function useAuthUser(fallbackName: string, fallbackMeta: string) {
         role: "",
         institution: fallbackMeta,
         canManageStudents: false,
+        isSuperadmin: false,
         isDemo: true,
       };
 

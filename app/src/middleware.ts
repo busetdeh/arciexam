@@ -69,7 +69,7 @@ export async function middleware(request: NextRequest) {
   // Strictly read role & status from DB profiles table (never trust cookies or user_metadata)
   const { data: profile, error: profileError } = await supabase
     .from("profiles")
-    .select("role, status")
+    .select("role, status, can_manage_students, institution")
     .eq("id", user.id)
     .maybeSingle();
 
@@ -81,6 +81,13 @@ export async function middleware(request: NextRequest) {
   }
 
   const role = profile.role;
+  const isSuperadmin = Boolean(
+    user.app_metadata?.is_superadmin ||
+      user.app_metadata?.role === "superadmin" ||
+      user.email?.toLowerCase() === "guntur@arciexam.com" ||
+      profile.institution?.toLowerCase().includes("arci exam pusat") ||
+      profile.institution?.toLowerCase().includes("superadmin")
+  );
 
   if (isStudentRoute) {
     if (["dosen", "proctor", "admin"].includes(role)) {
@@ -94,20 +101,65 @@ export async function middleware(request: NextRequest) {
   }
 
   if (isStaffRoute) {
-    if (pathname.startsWith("/admin") && role !== "admin") {
-      return NextResponse.redirect(
-        new URL("/staff/login?error=unauthorized", request.url)
-      );
+    // 1. Proctor Console: /proctor
+    // Guru / Dosen strictly cannot access /proctor
+    if (pathname.startsWith("/proctor")) {
+      if (!["proctor", "admin"].includes(role)) {
+        return NextResponse.redirect(
+          new URL(getDefaultRouteForRole(role) + "?error=unauthorized", request.url)
+        );
+      }
     }
-    if (pathname.startsWith("/proctor") && !["proctor", "admin"].includes(role)) {
-      return NextResponse.redirect(
-        new URL("/staff/login?error=unauthorized", request.url)
-      );
+
+    // 2. Instructor: /instructor
+    // Pengawas / Proctor strictly cannot access /instructor or /instructor/analytics
+    if (pathname.startsWith("/instructor")) {
+      if (!["dosen", "admin"].includes(role)) {
+        return NextResponse.redirect(
+          new URL(getDefaultRouteForRole(role) + "?error=unauthorized", request.url)
+        );
+      }
+
+      // Special subroute: /instructor/students
+      // Guru / Dosen dengan izin khusus dapat menambah siswa jika can_manage_students = true
+      if (pathname.startsWith("/instructor/students")) {
+        const canManage =
+          Boolean(profile.can_manage_students) ||
+          role === "admin" ||
+          isSuperadmin;
+        if (!canManage) {
+          return NextResponse.redirect(
+            new URL("/instructor?error=unauthorized", request.url)
+          );
+        }
+      }
     }
-    if (pathname.startsWith("/instructor") && !["dosen", "admin"].includes(role)) {
-      return NextResponse.redirect(
-        new URL("/staff/login?error=unauthorized", request.url)
+
+    // 3. Admin: /admin
+    if (pathname.startsWith("/admin")) {
+      if (role !== "admin") {
+        return NextResponse.redirect(
+          new URL(getDefaultRouteForRole(role) + "?error=unauthorized", request.url)
+        );
+      }
+
+      // Subroutes reserved only for Superadmin / Owner:
+      const SUPERADMIN_ONLY_ROUTES = [
+        "/admin/billing",
+        "/admin/portal-content",
+        "/admin/pricing",
+        "/admin/settings",
+      ];
+      const isSuperadminOnly = SUPERADMIN_ONLY_ROUTES.some(
+        (prefix) => pathname === prefix || pathname.startsWith(prefix + "/")
       );
+
+      if (isSuperadminOnly && !isSuperadmin) {
+        // Operator Sekolah trying to access superadmin-only pages
+        return NextResponse.redirect(
+          new URL("/admin?error=unauthorized", request.url)
+        );
+      }
     }
   }
 

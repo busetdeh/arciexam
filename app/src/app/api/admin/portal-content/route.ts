@@ -27,14 +27,30 @@ async function authorizeAdmin(req: NextRequest, checkOrigin: boolean) {
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("role, status")
+    .select("role, status, institution")
     .eq("id", user.id)
     .maybeSingle();
 
-  if (!profile || profile.status !== "Aktif" || profile.role !== "admin") {
+  const isSuperadmin = Boolean(
+    user.app_metadata?.is_superadmin ||
+      user.app_metadata?.role === "superadmin" ||
+      user.email?.toLowerCase() === "guntur@arciexam.com" ||
+      profile?.institution?.toLowerCase().includes("arci exam pusat") ||
+      profile?.institution?.toLowerCase().includes("superadmin")
+  );
+
+  if (
+    !profile ||
+    profile.status !== "Aktif" ||
+    profile.role !== "admin" ||
+    !isSuperadmin
+  ) {
     return {
       error: NextResponse.json(
-        { error: "Hanya Admin / Owner aktif yang dapat mengelola konten portal" },
+        {
+          error:
+            "Hanya Superadmin / Owner aktif yang dapat mengelola konten portal",
+        },
         { status: 403 }
       ),
     };

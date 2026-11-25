@@ -2,19 +2,12 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { DashboardShell, type NavItem } from "@/components/DashboardShell";
+import { getInstructorNav } from "@/app/instructor/nav";
+import { DashboardShell } from "@/components/DashboardShell";
 import { useAuthUser } from "@/hooks/useAuthUser";
 import { parseQtiImport } from "@/lib/qti";
 import { syncExamToSupabase } from "@/lib/supabase/dbSync";
 import { type ExamQuestion, useExamStore } from "@/store/examStore";
-
-const INSTRUCTOR_NAV: NavItem[] = [
-  { label: "Dasbor Guru / Dosen", href: "/instructor", icon: "dashboard" },
-  { label: "Manajemen Siswa", href: "/instructor/students", icon: "group" },
-  { label: "Exam Builder", href: "/instructor/builder", icon: "build" },
-  { label: "Analitik & Hasil", href: "/instructor/analytics", icon: "analytics" },
-  { label: "Konsol Pengawas", href: "/proctor", icon: "videocam" },
-];
 
 export function ExamBuilderView({ examId }: { examId?: string }) {
   const { exams, addOrUpdateExam } = useExamStore();
@@ -208,10 +201,10 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
 
   return (
     <DashboardShell
-      roleLabel="Pusat Guru / Dosen"
-      userName="Dr. Ratna Dewi, M.Kom."
-      userMeta="NUPTK / NIDN: 0014088702"
-      navItems={INSTRUCTOR_NAV}
+      roleLabel="Exam Builder"
+      userName={profile.fullName}
+      userMeta={profile.institution}
+      navItems={getInstructorNav(profile)}
     >
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">

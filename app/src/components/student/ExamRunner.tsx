@@ -445,6 +445,30 @@ export function ExamRunner({ examId }: { examId?: string }) {
     setSubmitting(true);
     setSubmitError(null);
 
+    // Demo accounts are stored locally and do not have a Supabase session.
+    // Keep the demo flow usable without weakening the authenticated API path.
+    if (profile.isDemo) {
+      if (exam.accessCode && accessCodeInput.trim() !== exam.accessCode) {
+        setSubmitError("Kode akses ujian tidak valid.");
+        setSubmitting(false);
+        return;
+      }
+
+      const localAttempt = useExamStore.getState().submitAttempt(
+        exam.id,
+        profile.fullName,
+        answers
+      );
+      setSubmitted(true);
+      try {
+        localStorage.removeItem(`arci-draft-${exam.id}`);
+      } catch {
+        // ignore
+      }
+      router.push(`/student/results/${localAttempt.id}`);
+      return;
+    }
+
     try {
       const res = await fetch("/api/submit", {
         method: "POST",
@@ -828,7 +852,7 @@ export function ExamRunner({ examId }: { examId?: string }) {
           aria-hidden="true"
         />
         <div className="fixed inset-0 flex items-center justify-center p-4">
-          <DialogPanel className="w-full max-w-md rounded-xl bg-surface-container-lowest p-6 shadow-2xl space-y-4">
+          <DialogPanel className="w-full max-w-md max-h-[calc(100vh-2rem)] overflow-y-auto rounded-xl bg-surface-container-lowest p-4 sm:p-6 shadow-2xl space-y-4">
             <DialogTitle className="font-headline-sm text-primary font-bold">
               Konfirmasi Pengumpulan Ujian
             </DialogTitle>
@@ -858,7 +882,7 @@ export function ExamRunner({ examId }: { examId?: string }) {
                 {submitError}
               </div>
             )}
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="flex flex-wrap justify-end gap-2 pt-2">
               <button
                 type="button"
                 disabled={submitting}
