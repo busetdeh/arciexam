@@ -6,12 +6,10 @@ import { useState } from "react";
 import { DUMMY_ACCOUNTS } from "@/data/dummyAccounts";
 import { clearActiveDemoAccount, setActiveDemoAccount } from "@/hooks/useAuthUser";
 import { createClient } from "@/lib/supabase/client";
-import { useExamStore } from "@/store/examStore";
 
 export default function StudentLoginPage() {
   const router = useRouter();
   const [supabase] = useState(() => createClient());
-  const addUser = useExamStore((s) => s.addUser);
 
   const [mode, setMode] = useState<"login" | "signup">("login");
   const [showPass, setShowPass] = useState(false);
@@ -92,14 +90,6 @@ export default function StudentLoginPage() {
       setErrorMsg(error.message);
       return;
     }
-
-    addUser({
-      name: signupName.trim(),
-      email: signupEmail.trim(),
-      role: "Siswa / Mahasiswa",
-      unit: signupInstitution.toUpperCase() || "Peserta",
-      status: "Aktif",
-    });
 
     if (data.session) {
       clearActiveDemoAccount();

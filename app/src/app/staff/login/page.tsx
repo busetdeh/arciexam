@@ -6,7 +6,7 @@ import { Suspense, useEffect, useState } from "react";
 import { DUMMY_ACCOUNTS } from "@/data/dummyAccounts";
 import { clearActiveDemoAccount, setActiveDemoAccount } from "@/hooks/useAuthUser";
 import { createClient } from "@/lib/supabase/client";
-import { type ManagedUser, useExamStore } from "@/store/examStore";
+import type { ManagedUser } from "@/store/examStore";
 
 type StaffRole = "dosen" | "proctor" | "admin";
 
@@ -55,7 +55,6 @@ function StaffLoginContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [supabase] = useState(() => createClient());
-  const addUser = useExamStore((s) => s.addUser);
 
   const [mode, setMode] = useState<"login" | "signup">("login");
   const [role, setRole] = useState<StaffRole>("dosen");
@@ -156,14 +155,6 @@ function StaffLoginContent() {
       setErrorMsg(error.message);
       return;
     }
-
-    addUser({
-      name: signupName.trim(),
-      email: signupEmail.trim(),
-      role: currentRole.managedRole,
-      unit: signupInstitution.trim() || "Institusi",
-      status: "Aktif",
-    });
 
     if (data.session) {
       router.push(currentRole.route);

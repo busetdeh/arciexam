@@ -1,0 +1,23 @@
+{
+  "ci": {
+    "collect": {
+      "url": [
+        "http://localhost:3005/",
+        "http://localhost:3005/login",
+        "http://localhost:3005/staff/login"
+      ],
+      "startServerCommand": "npm run start -- -p 3005",
+      "startServerReadyPattern": "Ready in",
+      "numberOfRuns": 1
+    },
+    "assert": {
+      "assertions": {
+        "categories:accessibility": ["warn", { "minScore": 0.9 }],
+        "categories:best-practices": ["warn", { "minScore": 0.9 }]
+      }
+    },
+    "upload": {
+      "target": "temporary-public-storage"
+    }
+  }
+}
