@@ -19,7 +19,7 @@ const nextConfig: NextConfig = {
             key: "Content-Security-Policy",
             value: [
               "default-src 'self'",
-              "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://accounts.google.com",
+              `connect-src 'self' https://*.supabase.co wss://*.supabase.co https://accounts.google.com${process.env.NODE_ENV !== "production" ? " ws: wss:" : ""}`,
               "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://accounts.google.com",
               "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://fonts.gstatic.com",
               "font-src 'self' https://fonts.gstatic.com",
