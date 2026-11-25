@@ -327,9 +327,45 @@ create policy "portal_contents_admin_all" on public.portal_contents
   for all using (public.get_my_role() = 'admin');
 
 -- ============================================================
+-- PRICING PLANS (Paket Harga Penyelenggaraan Ujian & Proctoring)
+-- ============================================================
+create table if not exists public.pricing_plans (
+  id uuid primary key default gen_random_uuid(),
+  code text not null unique,
+  name text not null,
+  target_level text not null default 'SMP / SMA / SMK',
+  billing_cycle text not null default 'Per Bulan'
+    check (billing_cycle in ('Per Sesi Ujian', 'Per Bulan', 'Per Semester', 'Per Tahun')),
+  price_idr bigint not null default 0,
+  student_quota int not null default 100,
+  proctoring_included boolean not null default true,
+  features jsonb not null default '[]'::jsonb,
+  is_popular boolean not null default false,
+  is_active boolean not null default true,
+  sort_order int not null default 0,
+  created_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz default now(),
+  updated_at timestamptz default now()
+);
+
+drop trigger if exists pricing_plans_updated_at on public.pricing_plans;
+create trigger pricing_plans_updated_at before update on public.pricing_plans
+  for each row execute function public.set_updated_at();
+
+alter table public.pricing_plans enable row level security;
+
+drop policy if exists "pricing_plans_public_read" on public.pricing_plans;
+create policy "pricing_plans_public_read" on public.pricing_plans
+  for select using (is_active = true);
+
+drop policy if exists "pricing_plans_admin_all" on public.pricing_plans;
+create policy "pricing_plans_admin_all" on public.pricing_plans
+  for all using (public.get_my_role() = 'admin');
+
+-- ============================================================
 -- SCHEMA & TABLE GRANTS
 -- ============================================================
 grant usage on schema public to anon, authenticated, service_role;
-grant select on public.portal_contents to anon;
-grant select, insert, update, delete on public.profiles, public.exams, public.exam_attempts, public.proctor_logs, public.system_settings, public.institutions, public.invoices, public.portal_contents to authenticated, service_role;
+grant select on public.portal_contents, public.pricing_plans to anon;
+grant select, insert, update, delete on public.profiles, public.exams, public.exam_attempts, public.proctor_logs, public.system_settings, public.institutions, public.invoices, public.portal_contents, public.pricing_plans to authenticated, service_role;
 grant execute on function public.get_my_role() to authenticated, service_role;

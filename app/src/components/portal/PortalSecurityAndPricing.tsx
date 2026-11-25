@@ -2,12 +2,39 @@
 
 import { Dialog, DialogPanel, DialogTitle } from "@headlessui/react";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+
+interface PublicPricingPlan {
+  id: string;
+  code: string;
+  name: string;
+  target_level: string;
+  billing_cycle: string;
+  price_idr: number;
+  student_quota: number;
+  proctoring_included: boolean;
+  features: string[];
+  is_popular: boolean;
+}
 
 export function PortalSecurityAndPricing() {
   const [annual, setAnnual] = useState(false);
   const [enterpriseModalOpen, setEnterpriseModalOpen] = useState(false);
   const [submittedSpk, setSubmittedSpk] = useState(false);
+  const [dynamicPlans, setDynamicPlans] = useState<PublicPricingPlan[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/pricing-plans")
+      .then((r) => r.json())
+      .then((d: { plans?: PublicPricingPlan[] }) => {
+        if (active && Array.isArray(d.plans)) setDynamicPlans(d.plans);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const starterPrice = annual ? "Rp 3.600" : "Rp 4.500";
   const proPrice = annual ? "Rp 10.000" : "Rp 12.500";
@@ -168,6 +195,76 @@ export function PortalSecurityAndPricing() {
               </button>
             </div>
           </div>
+
+          {dynamicPlans.length > 0 && (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-10">
+              {dynamicPlans.map((plan) => (
+                <div
+                  key={plan.id}
+                  className={`rounded-2xl bg-surface-container-lowest p-6 shadow-md border-2 flex flex-col justify-between space-y-5 ${
+                    plan.is_popular
+                      ? "border-secondary"
+                      : "border-outline-variant/30"
+                  }`}
+                >
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-xs font-bold text-secondary">
+                        {plan.code}
+                      </span>
+                      {plan.is_popular && (
+                        <span className="px-2.5 py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed text-[11px] font-bold">
+                          PALING POPULER
+                        </span>
+                      )}
+                    </div>
+                    <div>
+                      <h3 className="font-headline-sm text-primary font-bold">
+                        {plan.name}
+                      </h3>
+                      <p className="text-xs text-on-surface-variant">
+                        {plan.target_level}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="font-display-lg text-primary font-bold text-2xl">
+                        {new Intl.NumberFormat("id-ID", {
+                          style: "currency",
+                          currency: "IDR",
+                          maximumFractionDigits: 0,
+                        }).format(plan.price_idr)}
+                      </span>
+                      <span className="text-xs text-on-surface-variant">
+                        {" "}
+                        / {plan.billing_cycle}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 text-[11px] font-semibold">
+                      <span className="px-2 py-0.5 rounded bg-surface-container-low text-primary">
+                        Kuota {plan.student_quota} peserta
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-surface-container-low text-secondary">
+                        {plan.proctoring_included
+                          ? "Termasuk AI Proctoring"
+                          : "Ujian CBT Standar"}
+                      </span>
+                    </div>
+                    <ul className="space-y-1.5 text-xs text-on-surface-variant pt-1">
+                      {(plan.features ?? []).map((f, i) => (
+                        <li key={i}>✓ {f}</li>
+                      ))}
+                    </ul>
+                  </div>
+                  <Link
+                    href="/staff/login"
+                    className="w-full py-2.5 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-center text-xs font-bold transition-colors"
+                  >
+                    Pilih Paket Ini
+                  </Link>
+                </div>
+              ))}
+            </div>
+          )}
 
           {/* 3 PRICING CARDS */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch mb-14">

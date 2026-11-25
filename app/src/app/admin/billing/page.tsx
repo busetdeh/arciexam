@@ -10,6 +10,7 @@ import { useAuthUser } from "@/hooks/useAuthUser";
 const ADMIN_NAV: NavItem[] = [
   { label: "Dasbor Admin", href: "/admin", icon: "dashboard" },
   { label: "Sekolah & Institusi", href: "/admin/institutions", icon: "apartment" },
+  { label: "Paket Harga", href: "/admin/pricing", icon: "sell" },
   { label: "Tagihan & Reporting", href: "/admin/billing", icon: "receipt_long" },
   { label: "Konten Portal", href: "/admin/portal-content", icon: "web" },
   { label: "Pengaturan & Integrasi", href: "/admin/settings", icon: "settings" },
@@ -38,6 +39,13 @@ interface InstitutionOption {
   name: string;
 }
 
+interface PricingOption {
+  id: string;
+  name: string;
+  price_idr: number;
+  student_quota: number;
+}
+
 function formatRupiah(amount: number): string {
   return new Intl.NumberFormat("id-ID", {
     style: "currency",
@@ -54,6 +62,7 @@ export default function AdminBillingPage() {
 
   const [invoices, setInvoices] = useState<InvoiceRow[]>([]);
   const [institutions, setInstitutions] = useState<InstitutionOption[]>([]);
+  const [pricingPlans, setPricingPlans] = useState<PricingOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [tableMissing, setTableMissing] = useState(false);
 
@@ -87,17 +96,24 @@ export default function AdminBillingPage() {
       fetch("/api/admin/institutions")
         .then((r) => r.json())
         .catch(() => ({ institutions: [] })),
+      fetch("/api/pricing-plans")
+        .then((r) => r.json())
+        .catch(() => ({ plans: [] })),
     ])
       .then(
-        ([billData, instData]: [
+        ([billData, instData, planData]: [
           { invoices?: InvoiceRow[]; tableMissing?: boolean },
           { institutions?: InstitutionOption[] },
+          { plans?: PricingOption[] },
         ]) => {
           if (!active) return;
           setTableMissing(Boolean(billData.tableMissing));
           if (Array.isArray(billData.invoices)) setInvoices(billData.invoices);
           if (Array.isArray(instData.institutions)) {
             setInstitutions(instData.institutions);
+          }
+          if (Array.isArray(planData.plans)) {
+            setPricingPlans(planData.plans);
           }
         }
       )
@@ -449,13 +465,31 @@ export default function AdminBillingPage() {
               </label>
               <select
                 value={planName}
-                onChange={(e) => setPlanName(e.target.value)}
+                onChange={(e) => {
+                  const chosen = e.target.value;
+                  setPlanName(chosen);
+                  const matched = pricingPlans.find((p) => p.name === chosen);
+                  if (matched) {
+                    setAmountIdr(matched.price_idr);
+                    setStudentQuota(matched.student_quota);
+                  }
+                }}
                 className="w-full px-3 py-2 rounded-lg bg-surface-container-low text-sm"
               >
-                <option value="Starter Sekolah">Starter Sekolah</option>
-                <option value="Pro Sekolah">Pro Sekolah</option>
-                <option value="Enterprise Kampus">Enterprise Kampus</option>
-                <option value="Add-on AI Proctoring">Add-on AI Proctoring</option>
+                {pricingPlans.length > 0 ? (
+                  pricingPlans.map((p) => (
+                    <option key={p.id} value={p.name}>
+                      {p.name}
+                    </option>
+                  ))
+                ) : (
+                  <>
+                    <option value="Starter Sekolah">Starter Sekolah</option>
+                    <option value="Pro Sekolah">Pro Sekolah</option>
+                    <option value="Enterprise Kampus">Enterprise Kampus</option>
+                    <option value="Add-on AI Proctoring">Add-on AI Proctoring</option>
+                  </>
+                )}
               </select>
             </div>
             <div>
