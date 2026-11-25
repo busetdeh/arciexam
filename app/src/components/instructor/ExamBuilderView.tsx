@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { DashboardShell, type NavItem } from "@/components/DashboardShell";
 import { useAuthUser } from "@/hooks/useAuthUser";
+import { parseQtiImport } from "@/lib/qti";
 import { syncExamToSupabase } from "@/lib/supabase/dbSync";
 import { type ExamQuestion, useExamStore } from "@/store/examStore";
 
@@ -110,17 +111,17 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const parsed = JSON.parse(String(reader.result)) as {
-          questions?: ExamQuestion[];
-        };
-        if (Array.isArray(parsed.questions) && parsed.questions.length > 0) {
-          setQuestions((prev) => [...prev, ...parsed.questions!]);
+        const imported = parseQtiImport(String(reader.result));
+        if (imported.length > 0) {
+          setQuestions((prev) => [...prev, ...imported]);
           setPublishedMsg(
-            `${parsed.questions.length} soal berhasil diimpor dari QTI JSON.`
+            `${imported.length} soal berhasil diimpor dari QTI 2.1 (XML/JSON).`
           );
+        } else {
+          setValidationError("Tidak ada butir soal yang ditemukan di berkas QTI.");
         }
       } catch {
-        setPublishedMsg("Format file QTI JSON tidak valid.");
+        setValidationError("Format berkas QTI 2.1 XML/JSON tidak valid.");
       }
     };
     reader.readAsText(file);
@@ -267,10 +268,10 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
                 Daftar Butir Soal ({questions.length})
               </h2>
               <label className="px-3 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-primary text-xs font-bold cursor-pointer">
-                Impor QTI JSON
+                Impor QTI 2.1 (XML/JSON)
                 <input
                   type="file"
-                  accept="application/json,.json"
+                  accept=".xml,.json,application/xml,text/xml,application/json"
                   onChange={handleImportQti}
                   className="hidden"
                 />

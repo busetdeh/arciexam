@@ -62,10 +62,20 @@ export default function AdminDashboardPage() {
     useState<ManagedUser["role"]>("Siswa / Mahasiswa");
   const [newUnit, setNewUnit] = useState("SMAN 1 Jakarta");
   const [creatingUser, setCreatingUser] = useState(false);
+  const [serviceRoleReady, setServiceRoleReady] = useState<boolean | null>(null);
   const [actionMsg, setActionMsg] = useState<{
     type: "ok" | "err";
     text: string;
   } | null>(null);
+
+  useEffect(() => {
+    fetch("/api/health")
+      .then((r) => r.json())
+      .then((d: { serviceRoleConfigured?: boolean }) =>
+        setServiceRoleReady(Boolean(d.serviceRoleConfigured))
+      )
+      .catch(() => setServiceRoleReady(null));
+  }, []);
 
   const filteredUsers = users.filter((u) => {
     const matchQ =
@@ -248,6 +258,14 @@ export default function AdminDashboardPage() {
             Pengaturan &amp; Integrasi →
           </Link>
         </div>
+
+        {serviceRoleReady === false && (
+          <div className="p-4 rounded-xl bg-error-container text-on-error-container text-xs font-semibold">
+            Peringatan Environment: <code>SUPABASE_SERVICE_ROLE_KEY</code> belum
+            dikonfigurasi di server. Pembuatan, penghapusan, dan reset sandi akun
+            Supabase Auth tidak akan berfungsi hingga variabel tersebut diisi.
+          </div>
+        )}
 
         {/* System Health */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">

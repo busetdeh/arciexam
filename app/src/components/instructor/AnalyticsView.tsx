@@ -1,6 +1,8 @@
 "use client";
 
+import { jsPDF } from "jspdf";
 import { useEffect, useState } from "react";
+import * as XLSX from "xlsx";
 import { DashboardShell, type NavItem } from "@/components/DashboardShell";
 import {
   fetchAttemptsFromSupabase,
@@ -81,6 +83,89 @@ export function AnalyticsView({ examId }: { examId?: string }) {
         ).toFixed(1)
       : "—";
 
+  const totalQ = exam?.questions.length ?? 0;
+  const completionRate =
+    examAttempts.length > 0 && totalQ > 0
+      ? Math.round(
+          (examAttempts.reduce((sum, a) => {
+            const answered = Object.keys(a.answers).filter(
+              (k) => !k.startsWith("__") && Boolean(a.answers[k])
+            ).length;
+            return sum + answered / totalQ;
+          }, 0) /
+            examAttempts.length) *
+            100
+        )
+      : 0;
+
+  function getAvgTimeForQuestion(qId: string): number | null {
+    const samples: number[] = [];
+    for (const att of examAttempts) {
+      const rawTimings = att.answers.__timings;
+      if (!rawTimings) continue;
+      try {
+        const parsed =
+          typeof rawTimings === "string"
+            ? (JSON.parse(rawTimings) as Record<string, number>)
+            : (rawTimings as unknown as Record<string, number>);
+        if (typeof parsed[qId] === "number" && parsed[qId] > 0) {
+          samples.push(parsed[qId]);
+        }
+      } catch {
+        // ignore
+      }
+    }
+    if (samples.length === 0) return null;
+    return Math.round(samples.reduce((s, v) => s + v, 0) / samples.length);
+  }
+
+  function downloadXlsx() {
+    const rows = examAttempts.map((a) => ({
+      AttemptID: a.id,
+      Peserta: a.studentName,
+      Skor: a.score,
+      Benar: a.correctCount,
+      TotalSoal: a.totalQuestions,
+      Integritas: a.integrityScore,
+      WaktuKumpul: a.submittedAt,
+      SHA256: a.sha256,
+    }));
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Hasil Ujian");
+    XLSX.writeFile(wb, `laporan-${exam?.id ?? "ujian"}.xlsx`);
+    setExportMsg("File Excel (.xlsx) berhasil diunduh.");
+    setTimeout(() => setExportMsg(null), 2500);
+  }
+
+  function downloadPdf() {
+    const doc = new jsPDF();
+    doc.setFontSize(14);
+    doc.text(`Laporan Analitik: ${exam?.title ?? "Ujian"}`, 14, 18);
+    doc.setFontSize(10);
+    doc.text(
+      `Total Pengumpulan: ${examAttempts.length} | Rata-rata Skor: ${avgScore} | Completion: ${completionRate}%`,
+      14,
+      26
+    );
+    let y = 36;
+    examAttempts.slice(0, 25).forEach((a, i) => {
+      doc.text(
+        `${i + 1}. ${a.studentName} — Skor: ${a.score}/100 (${a.correctCount}/${a.totalQuestions}) — Integritas: ${a.integrityScore}%`,
+        14,
+        y
+      );
+      y += 7;
+      if (y > 275) {
+        doc.addPage();
+        y = 20;
+      }
+    });
+    doc.save(`laporan-${exam?.id ?? "ujian"}.pdf`);
+    setExportMsg("File PDF berhasil diunduh.");
+    setTimeout(() => setExportMsg(null), 2500);
+  }
+
   function downloadCsv() {
     const header = "AttemptID,Student,Score,Correct,Total,SubmittedAt,SHA256\n";
     const rows = examAttempts
@@ -140,17 +225,24 @@ export function AnalyticsView({ examId }: { examId?: string }) {
             </button>
             <button
               type="button"
-              onClick={downloadCsv}
-              className="px-4 py-2 rounded-lg bg-primary text-on-primary text-xs font-bold"
+              onClick={downloadXlsx}
+              className="px-3.5 py-2 rounded-lg bg-primary text-on-primary text-xs font-bold"
             >
-              Unduh CSV / Excel
+              Unduh Excel (.xlsx)
             </button>
             <button
               type="button"
-              onClick={() => window.print()}
-              className="px-4 py-2 rounded-lg bg-secondary text-on-secondary text-xs font-bold"
+              onClick={downloadPdf}
+              className="px-3.5 py-2 rounded-lg bg-secondary text-on-secondary text-xs font-bold"
             >
-              Cetak / PDF
+              Unduh PDF
+            </button>
+            <button
+              type="button"
+              onClick={downloadCsv}
+              className="px-3 py-2 rounded-lg bg-surface-container hover:bg-surface-container-high text-primary text-xs font-bold"
+            >
+              CSV
             </button>
           </div>
         </div>
@@ -221,7 +313,7 @@ export function AnalyticsView({ examId }: { examId?: string }) {
               return (
                 <div
                   key="kpi"
-                  className="grid grid-cols-1 sm:grid-cols-3 gap-4"
+                  className="grid grid-cols-2 sm:grid-cols-4 gap-4"
                 >
                   <div className="bg-surface-container-lowest rounded-xl p-5 shadow-sm border border-outline-variant/20">
                     <span className="text-xs text-on-surface-variant">
@@ -241,9 +333,17 @@ export function AnalyticsView({ examId }: { examId?: string }) {
                   </div>
                   <div className="bg-surface-container-lowest rounded-xl p-5 shadow-sm border border-outline-variant/20">
                     <span className="text-xs text-on-surface-variant">
-                      Jumlah Butir Soal
+                      Completion Rate
                     </span>
                     <div className="font-display-lg text-on-tertiary-container font-bold mt-1">
+                      {examAttempts.length > 0 ? `${completionRate}%` : "—"}
+                    </div>
+                  </div>
+                  <div className="bg-surface-container-lowest rounded-xl p-5 shadow-sm border border-outline-variant/20">
+                    <span className="text-xs text-on-surface-variant">
+                      Jumlah Butir Soal
+                    </span>
+                    <div className="font-display-lg text-primary font-bold mt-1">
                       {exam?.questions.length ?? 0}
                     </div>
                   </div>
@@ -267,7 +367,9 @@ export function AnalyticsView({ examId }: { examId?: string }) {
                         <th className="py-3 pr-4">Bagian</th>
                         <th className="py-3 pr-4">Bobot</th>
                         <th className="py-3 pr-4">Akurasi Peserta</th>
-                        <th className="py-3">Discrimination (D)</th>
+                        <th className="py-3 pr-4">Discrimination (D)</th>
+                        <th className="py-3 pr-4">Distribusi Opsi</th>
+                        <th className="py-3">Rata2 Waktu</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-outline-variant/20">
@@ -297,6 +399,19 @@ export function AnalyticsView({ examId }: { examId?: string }) {
                               .length / lower.length;
                           discLabel = (uRate - lRate).toFixed(2);
                         }
+                        const optDist = (q.options ?? [])
+                          .map((opt) => {
+                            const count = examAttempts.filter(
+                              (a) => a.answers[q.id] === opt.id
+                            ).length;
+                            const oPct =
+                              examAttempts.length > 0
+                                ? Math.round((count / examAttempts.length) * 100)
+                                : 0;
+                            return `${opt.id}:${oPct}%`;
+                          })
+                          .join(" · ");
+                        const avgTime = getAvgTimeForQuestion(q.id);
                         return (
                           <tr key={q.id}>
                             <td className="py-3 pr-4 font-mono font-bold text-secondary">
@@ -311,8 +426,14 @@ export function AnalyticsView({ examId }: { examId?: string }) {
                                 ? `${pct}%`
                                 : "Belum ada data"}
                             </td>
-                            <td className="py-3 font-mono text-xs font-bold text-primary">
+                            <td className="py-3 pr-4 font-mono text-xs font-bold text-primary">
                               {discLabel}
+                            </td>
+                            <td className="py-3 pr-4 font-mono text-[11px] text-on-surface-variant">
+                              {optDist || "—"}
+                            </td>
+                            <td className="py-3 font-mono text-xs text-primary">
+                              {avgTime !== null ? `${avgTime} dtk` : "—"}
                             </td>
                           </tr>
                         );

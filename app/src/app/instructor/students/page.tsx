@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { DashboardShell, type NavItem } from "@/components/DashboardShell";
 import { useAuthUser } from "@/hooks/useAuthUser";
-import { useExamStore } from "@/store/examStore";
+import { fetchManagedUsersFromSupabase } from "@/lib/supabase/dbSync";
+import { type ManagedUser, useExamStore } from "@/store/examStore";
 
 const INSTRUCTOR_NAV: NavItem[] = [
   { label: "Dasbor Guru / Dosen", href: "/instructor", icon: "dashboard" },
@@ -15,16 +16,28 @@ const INSTRUCTOR_NAV: NavItem[] = [
 ];
 
 export default function InstructorStudentsPage() {
-  const { users, addUser, toggleUserStatus } = useExamStore();
+  const { users, setUsers, toggleUserStatus } = useExamStore();
   const { profile } = useAuthUser(
     "Agus Salim, S.Pd.",
     "NUPTK: 4532761662 • SMAN 1 Jakarta"
   );
 
+  useEffect(() => {
+    fetchManagedUsersFromSupabase().then((rows) => {
+      if (rows && rows.length > 0) setUsers(rows);
+    });
+  }, [setUsers]);
+
   const [query, setQuery] = useState("");
   const [newName, setNewName] = useState("");
   const [newEmail, setNewEmail] = useState("");
+  const [newPassword, setNewPassword] = useState("Password123!");
   const [newUnit, setNewUnit] = useState("SMAN 1 Jakarta (XII IPA)");
+  const [submitting, setSubmitting] = useState(false);
+  const [actionMsg, setActionMsg] = useState<{
+    type: "ok" | "err";
+    text: string;
+  } | null>(null);
 
   const currentRecord = users.find(
     (u) =>
@@ -46,18 +59,76 @@ export default function InstructorStudentsPage() {
     );
   });
 
-  function handleAddStudent(e: React.FormEvent) {
+  async function handleAddStudent(e: React.FormEvent) {
     e.preventDefault();
-    if (!newName.trim() || !newEmail.trim()) return;
-    addUser({
-      name: newName.trim(),
-      email: newEmail.trim(),
-      role: "Siswa / Mahasiswa",
-      unit: newUnit.trim() || "Sekolah / Kampus",
-      status: "Aktif",
-    });
-    setNewName("");
-    setNewEmail("");
+    if (!newName.trim() || !newEmail.trim() || submitting) return;
+    setActionMsg(null);
+    setSubmitting(true);
+
+    try {
+      const res = await fetch("/api/instructor/students", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: newName.trim(),
+          email: newEmail.trim(),
+          password: newPassword,
+          unit: newUnit.trim() || "Sekolah / Kampus",
+        }),
+      });
+      const data = (await res.json()) as {
+        error?: string;
+        student?: ManagedUser;
+      };
+      if (!res.ok || !data.student) {
+        setActionMsg({
+          type: "err",
+          text: data.error ?? "Gagal menambahkan siswa ke Supabase.",
+        });
+        setSubmitting(false);
+        return;
+      }
+      setUsers([data.student, ...users]);
+      setNewName("");
+      setNewEmail("");
+      setActionMsg({
+        type: "ok",
+        text: `Siswa ${data.student.name} berhasil ditambahkan ke Supabase Auth & Profiles.`,
+      });
+    } catch {
+      setActionMsg({
+        type: "err",
+        text: "Gagal menghubungi server saat menambah siswa.",
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleToggleStudentStatus(s: ManagedUser) {
+    setActionMsg(null);
+    const nextStatus = s.status === "Aktif" ? "Nonaktif" : "Aktif";
+    try {
+      const res = await fetch("/api/instructor/students", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: s.id, status: nextStatus }),
+      });
+      if (!res.ok) {
+        const data = (await res.json()) as { error?: string };
+        setActionMsg({
+          type: "err",
+          text: data.error ?? "Gagal memperbarui status siswa di database.",
+        });
+        return;
+      }
+      toggleUserStatus(s.id);
+    } catch {
+      setActionMsg({
+        type: "err",
+        text: "Gagal menghubungi server untuk mengubah status.",
+      });
+    }
   }
 
   return (
@@ -119,12 +190,25 @@ export default function InstructorStudentsPage() {
         ) : (
           <>
             <section className="bg-surface-container-lowest rounded-xl p-6 shadow-sm border border-outline-variant/20 space-y-3">
-              <h2 className="font-headline-sm text-primary font-bold">
-                Tambah Data Siswa / Mahasiswa
-              </h2>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-headline-sm text-primary font-bold">
+                  Tambah Data Siswa / Mahasiswa (Supabase DB)
+                </h2>
+                {actionMsg && (
+                  <span
+                    className={`px-3 py-1 rounded-lg text-xs font-semibold ${
+                      actionMsg.type === "ok"
+                        ? "bg-tertiary-fixed text-on-tertiary-fixed"
+                        : "bg-error-container text-on-error-container"
+                    }`}
+                  >
+                    {actionMsg.text}
+                  </span>
+                )}
+              </div>
               <form
                 onSubmit={handleAddStudent}
-                className="grid grid-cols-1 sm:grid-cols-4 gap-3"
+                className="grid grid-cols-1 sm:grid-cols-5 gap-3"
               >
                 <input
                   required
@@ -143,6 +227,15 @@ export default function InstructorStudentsPage() {
                   className="px-3.5 py-2 rounded-lg bg-surface-container-low text-sm"
                 />
                 <input
+                  required
+                  minLength={6}
+                  type="password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Sandi Awal (min 6)"
+                  className="px-3.5 py-2 rounded-lg bg-surface-container-low text-sm"
+                />
+                <input
                   type="text"
                   value={newUnit}
                   onChange={(e) => setNewUnit(e.target.value)}
@@ -151,9 +244,10 @@ export default function InstructorStudentsPage() {
                 />
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-lg bg-primary text-on-primary text-xs font-bold"
+                  disabled={submitting}
+                  className="px-4 py-2 rounded-lg bg-primary text-on-primary text-xs font-bold disabled:opacity-50"
                 >
-                  + Tambah Siswa
+                  {submitting ? "Menyimpan..." : "+ Tambah Siswa"}
                 </button>
               </form>
             </section>
@@ -195,7 +289,7 @@ export default function InstructorStudentsPage() {
                         <td className="py-3">
                           <button
                             type="button"
-                            onClick={() => toggleUserStatus(s.id)}
+                            onClick={() => handleToggleStudentStatus(s)}
                             className={`px-2.5 py-0.5 rounded text-xs font-bold ${
                               s.status === "Aktif"
                                 ? "bg-tertiary-fixed text-on-tertiary-fixed"

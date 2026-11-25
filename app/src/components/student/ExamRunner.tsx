@@ -59,10 +59,12 @@ export function ExamRunner({ examId }: { examId?: string }) {
   const [pausedByProctor, setPausedByProctor] = useState(false);
   const [proctorBanner, setProctorBanner] = useState<string | null>(null);
   const [cameraActive, setCameraActive] = useState(false);
+  const [micActive, setMicActive] = useState(false);
   const [realtimeStatus, setRealtimeStatus] = useState("Menghubungkan...");
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const channelRef = useRef<RealtimeChannel | null>(null);
+  const questionTimingsRef = useRef<Record<string, number>>({});
 
   // Fetch latest exams from Supabase on mount
   useEffect(() => {
@@ -130,44 +132,112 @@ export function ExamRunner({ examId }: { examId?: string }) {
     return () => window.removeEventListener("beforeunload", handler);
   }, [submitted]);
 
-  // Countdown timer (pauses when proctor pauses session)
+  // Countdown timer + per-question time tracking (pauses when proctor pauses session)
+  const activeQuestionId = exam?.questions[currentIdx]?.id;
   useEffect(() => {
     const timer = setInterval(() => {
-      if (!pausedByProctor) {
+      if (!pausedByProctor && !submitted) {
         setSecondsLeft((s) => (s > 0 ? s - 1 : 0));
+        if (activeQuestionId) {
+          questionTimingsRef.current[activeQuestionId] =
+            (questionTimingsRef.current[activeQuestionId] ?? 0) + 1;
+        }
       }
     }, 1000);
     return () => clearInterval(timer);
-  }, [pausedByProctor]);
+  }, [pausedByProctor, submitted, activeQuestionId]);
 
-  // Local webcam stream
+  // Local webcam + Web Audio VAD stream
   useEffect(() => {
     if (!exam?.proctoring) return;
     let stream: MediaStream | null = null;
+    let audioCtx: AudioContext | null = null;
+    let vadInterval: ReturnType<typeof setInterval> | null = null;
     let cancelled = false;
 
-    navigator.mediaDevices
-      ?.getUserMedia({ video: { width: 320, height: 180 }, audio: false })
-      .then((s) => {
+    const startMedia = async () => {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { width: 320, height: 180 },
+          audio: true,
+        });
         if (cancelled) {
-          s.getTracks().forEach((t) => t.stop());
+          stream.getTracks().forEach((t) => t.stop());
           return;
         }
-        stream = s;
         setCameraActive(true);
+        setMicActive(stream.getAudioTracks().length > 0);
         if (videoRef.current) {
-          videoRef.current.srcObject = s;
+          videoRef.current.srcObject = stream;
         }
-      })
-      .catch(() => {
-        setCameraActive(false);
-      });
+
+        // Web Audio API Voice Activity Detection (VAD)
+        if (stream.getAudioTracks().length > 0 && typeof AudioContext !== "undefined") {
+          audioCtx = new AudioContext();
+          const src = audioCtx.createMediaStreamSource(stream);
+          const analyser = audioCtx.createAnalyser();
+          analyser.fftSize = 256;
+          src.connect(analyser);
+          const dataArray = new Uint8Array(analyser.frequencyBinCount);
+          let lastVadAlert = 0;
+
+          vadInterval = setInterval(() => {
+            analyser.getByteFrequencyData(dataArray);
+            const avgVol =
+              dataArray.reduce((sum, v) => sum + v, 0) / dataArray.length;
+            const now = Date.now();
+            if (avgVol > 65 && now - lastVadAlert > 15000) {
+              lastVadAlert = now;
+              const msg = "Terdeteksi suara sekunder di sekitar peserta (VAD)";
+              setIntegrity((v) => Math.max(0, v - 4));
+              setLastAlert(msg);
+              channelRef.current
+                ?.send({
+                  type: "broadcast",
+                  event: "anomaly",
+                  payload: { sessionId, name: profile.fullName, message: msg },
+                })
+                .catch(() => {});
+              addProctorLogToSupabase({
+                examId: exam.id,
+                studentId: profile.isDemo ? undefined : profile.id,
+                studentName: profile.fullName,
+                eventType: "vad_alert",
+                message: msg,
+              });
+            }
+          }, 2000);
+        }
+      } catch {
+        // Fallback: video-only if microphone permission denied
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { width: 320, height: 180 },
+            audio: false,
+          });
+          if (!cancelled) {
+            setCameraActive(true);
+            setMicActive(false);
+            if (videoRef.current) videoRef.current.srcObject = stream;
+          }
+        } catch {
+          if (!cancelled) {
+            setCameraActive(false);
+            setMicActive(false);
+          }
+        }
+      }
+    };
+
+    startMedia();
 
     return () => {
       cancelled = true;
+      if (vadInterval) clearInterval(vadInterval);
+      audioCtx?.close().catch(() => {});
       stream?.getTracks().forEach((t) => t.stop());
     };
-  }, [exam?.proctoring]);
+  }, [exam?.proctoring, exam?.id, sessionId, profile.fullName, profile.id, profile.isDemo]);
 
   // Supabase Realtime Presence + Broadcast channel
   useEffect(() => {
@@ -381,7 +451,10 @@ export function ExamRunner({ examId }: { examId?: string }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           examId: exam.id,
-          answers,
+          answers: {
+            ...answers,
+            __timings: JSON.stringify(questionTimingsRef.current),
+          },
           accessCode: accessCodeInput.trim() || undefined,
           integrityScore: integrity,
         }),
@@ -694,6 +767,14 @@ export function ExamRunner({ examId }: { examId?: string }) {
                     </span>
                   </>
                 )}
+              </div>
+              <div className="flex flex-wrap gap-2 text-[11px] text-on-surface-variant pt-1">
+                <span className="px-2 py-0.5 rounded bg-surface-container-low">
+                  Kamera: {cameraActive ? "Aktif ✓" : "Nonaktif"}
+                </span>
+                <span className="px-2 py-0.5 rounded bg-surface-container-low">
+                  Mikrofon/VAD: {micActive ? "Aktif ✓" : "Nonaktif"}
+                </span>
               </div>
             </div>
 
