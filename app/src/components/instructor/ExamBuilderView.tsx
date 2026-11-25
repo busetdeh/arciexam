@@ -50,6 +50,8 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
     "pilihan-ganda"
   );
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [dragIdx, setDragIdx] = useState<number | null>(null);
+  const [validationError, setValidationError] = useState<string | null>(null);
   const [publishedMsg, setPublishedMsg] = useState<string | null>(null);
 
   const moveUp = (idx: number) => {
@@ -58,6 +60,18 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
     [copy[idx - 1], copy[idx]] = [copy[idx], copy[idx - 1]];
     setQuestions(copy);
   };
+
+  function handleDropQuestion(targetIdx: number) {
+    if (dragIdx === null || dragIdx === targetIdx) {
+      setDragIdx(null);
+      return;
+    }
+    const copy = [...questions];
+    const [moved] = copy.splice(dragIdx, 1);
+    copy.splice(targetIdx, 0, moved);
+    setQuestions(copy);
+    setDragIdx(null);
+  }
 
   function updateQuestion(qId: string, patch: Partial<ExamQuestion>) {
     setQuestions((prev) =>
@@ -141,6 +155,28 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
   }
 
   async function saveExam(status: "Draft" | "Published") {
+    setValidationError(null);
+    setPublishedMsg(null);
+
+    if (!title.trim()) {
+      setValidationError("Judul ujian tidak boleh kosong.");
+      return;
+    }
+    if (duration <= 0) {
+      setValidationError("Durasi ujian harus lebih dari 0 menit.");
+      return;
+    }
+    if (questions.length === 0) {
+      setValidationError("Minimal harus terdapat 1 butir soal.");
+      return;
+    }
+    if (startsAt && endsAt && new Date(endsAt) <= new Date(startsAt)) {
+      setValidationError(
+        "Batas akhir jadwal harus lebih lambat daripada jadwal mulai."
+      );
+      return;
+    }
+
     const payload = {
       id,
       title,
@@ -204,6 +240,12 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
             </button>
           </div>
         </div>
+
+        {validationError && (
+          <div className="p-4 rounded-xl bg-error-container text-on-error-container text-sm font-semibold">
+            {validationError}
+          </div>
+        )}
 
         {publishedMsg && (
           <div className="p-4 rounded-xl bg-tertiary-fixed text-on-tertiary-fixed flex flex-wrap items-center justify-between gap-3">
@@ -272,7 +314,13 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
                 return (
                   <div
                     key={q.id}
-                    className="p-4 rounded-xl bg-surface-container-low space-y-3"
+                    draggable
+                    onDragStart={() => setDragIdx(idx)}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={() => handleDropQuestion(idx)}
+                    className={`p-4 rounded-xl bg-surface-container-low space-y-3 transition-opacity ${
+                      dragIdx === idx ? "opacity-60 ring-2 ring-secondary" : ""
+                    }`}
                   >
                     <div className="flex items-center justify-between gap-3">
                       <div className="min-w-0">

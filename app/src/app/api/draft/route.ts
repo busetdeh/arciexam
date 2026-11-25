@@ -39,6 +39,41 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false, error: "Forbidden" }, { status: 403 });
     }
 
+    // Verify target exam exists, is Published, and is within active schedule window
+    const { data: exam, error: examError } = await supabase
+      .from("exams")
+      .select("id, status, starts_at, ends_at")
+      .eq("id", body.examId)
+      .maybeSingle();
+
+    if (examError || !exam) {
+      return NextResponse.json(
+        { ok: false, error: "Ujian tidak ditemukan" },
+        { status: 404 }
+      );
+    }
+
+    if (exam.status !== "Published") {
+      return NextResponse.json(
+        { ok: false, error: "Ujian belum diterbitkan atau sudah ditutup" },
+        { status: 403 }
+      );
+    }
+
+    const nowMs = Date.now();
+    if (exam.starts_at && nowMs < new Date(exam.starts_at).getTime()) {
+      return NextResponse.json(
+        { ok: false, error: "Sesi ujian belum dimulai" },
+        { status: 403 }
+      );
+    }
+    if (exam.ends_at && nowMs > new Date(exam.ends_at).getTime()) {
+      return NextResponse.json(
+        { ok: false, error: "Jadwal ujian telah berakhir" },
+        { status: 403 }
+      );
+    }
+
     // Prevent overwriting an already finalized attempt or saving draft after final submission
     const { data: existingFinal } = await supabase
       .from("exam_attempts")

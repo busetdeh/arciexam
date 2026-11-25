@@ -19,29 +19,56 @@ export function ResultsViewer({ attemptId }: { attemptId?: string }) {
   const { attempts, requestRegrade, recordServerAttempt } = useExamStore();
   const [regradeError, setRegradeError] = useState<string | null>(null);
   const [regrading, setRegrading] = useState(false);
+  const [loadedId, setLoadedId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!attemptId) return;
+    let active = true;
     fetchAttemptByIdFromSupabase(attemptId).then((remote) => {
+      if (!active) return;
       if (remote) recordServerAttempt(remote);
+      setLoadedId(attemptId);
     });
+    return () => {
+      active = false;
+    };
   }, [attemptId, recordServerAttempt]);
 
-  const attempt =
-    attempts.find((a) => a.id === attemptId) ?? attempts[0];
+  const attempt = attemptId
+    ? attempts.find((a) => a.id === attemptId)
+    : attempts[0];
+  const isLoadingRemote = Boolean(attemptId && !attempt && loadedId !== attemptId);
+
+  if (isLoadingRemote) {
+    return (
+      <DashboardShell
+        roleLabel="Portal Siswa / Mahasiswa"
+        userName="Memuat..."
+        userMeta="Peserta Ujian"
+        navItems={STUDENT_NAV}
+        loginHref="/login"
+      >
+        <div className="p-8 text-center space-y-3">
+          <p className="font-body-md text-on-surface-variant animate-pulse">
+            Memuat hasil ujian dari server...
+          </p>
+        </div>
+      </DashboardShell>
+    );
+  }
 
   if (!attempt) {
     return (
       <DashboardShell
         roleLabel="Portal Siswa / Mahasiswa"
-        userName="M. Rayhan Al-Farisi"
+        userName="Peserta Ujian"
         userMeta="Peserta Ujian"
         navItems={STUDENT_NAV}
         loginHref="/login"
       >
         <div className="p-8 text-center space-y-3">
           <h1 className="font-headline-md text-primary font-bold">
-            Belum ada hasil ujian
+            {attemptId ? "Hasil ujian tidak ditemukan" : "Belum ada hasil ujian"}
           </h1>
           <Link
             href="/student"

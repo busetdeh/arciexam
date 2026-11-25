@@ -166,6 +166,63 @@ export default function AdminDashboardPage() {
     toggleUserStatus(u.id);
   }
 
+  async function handleResetPassword(u: ManagedUser) {
+    setActionMsg(null);
+    try {
+      const res = await fetch("/api/admin/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "reset-password", email: u.email }),
+      });
+      const data = (await res.json()) as { error?: string; message?: string };
+      if (!res.ok) {
+        setActionMsg({
+          type: "err",
+          text: data.error ?? "Gagal mengirim email reset sandi.",
+        });
+        return;
+      }
+      setActionMsg({
+        type: "ok",
+        text: data.message ?? `Email reset sandi dikirim ke ${u.email}.`,
+      });
+    } catch {
+      setActionMsg({
+        type: "err",
+        text: "Gagal menghubungi server untuk reset sandi.",
+      });
+    }
+  }
+
+  async function handleDeleteUser(u: ManagedUser) {
+    if (!window.confirm(`Hapus permanen akun ${u.name} (${u.email})?`)) return;
+    setActionMsg(null);
+    try {
+      const res = await fetch(
+        `/api/admin/users?id=${encodeURIComponent(u.id)}`,
+        { method: "DELETE" }
+      );
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        setActionMsg({
+          type: "err",
+          text: data.error ?? "Gagal menghapus pengguna.",
+        });
+        return;
+      }
+      setUsers(users.filter((row) => row.id !== u.id));
+      setActionMsg({
+        type: "ok",
+        text: `Pengguna ${u.name} dihapus dari Supabase Auth & Profiles.`,
+      });
+    } catch {
+      setActionMsg({
+        type: "err",
+        text: "Gagal menghubungi server saat menghapus pengguna.",
+      });
+    }
+  }
+
   return (
     <DashboardShell
       roleLabel="Administrator Institusi"
@@ -339,7 +396,8 @@ export default function AdminDashboardPage() {
                     <th className="py-3 pr-3">Peran</th>
                     <th className="py-3 pr-3">Unit</th>
                     <th className="py-3 pr-3">Backup Siswa</th>
-                    <th className="py-3">Status</th>
+                    <th className="py-3 pr-3">Status</th>
+                    <th className="py-3">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-outline-variant/20">
@@ -398,7 +456,7 @@ export default function AdminDashboardPage() {
                           </span>
                         )}
                       </td>
-                      <td className="py-3">
+                      <td className="py-3 pr-3">
                         <button
                           type="button"
                           onClick={() => handleToggleStatus(u)}
@@ -410,6 +468,24 @@ export default function AdminDashboardPage() {
                         >
                           {u.status}
                         </button>
+                      </td>
+                      <td className="py-3">
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleResetPassword(u)}
+                            className="px-2 py-1 rounded bg-surface-container hover:bg-surface-container-high text-primary text-[11px] font-semibold"
+                          >
+                            Reset Sandi
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteUser(u)}
+                            className="px-2 py-1 rounded bg-error-container text-on-error-container hover:opacity-80 text-[11px] font-semibold"
+                          >
+                            Hapus
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}

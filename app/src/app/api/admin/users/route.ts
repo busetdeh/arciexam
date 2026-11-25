@@ -142,3 +142,136 @@ export async function POST(req: NextRequest) {
     );
   }
 }
+
+async function verifyAdminAndGetClient(req: NextRequest) {
+  if (!verifySameOrigin(req)) {
+    return { error: NextResponse.json({ error: "Invalid origin" }, { status: 403 }) };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError || !user) {
+    return { error: NextResponse.json({ error: "Unauthenticated" }, { status: 401 }) };
+  }
+
+  const { data: callerProfile } = await supabase
+    .from("profiles")
+    .select("role, status")
+    .eq("id", user.id)
+    .maybeSingle();
+
+  if (
+    !callerProfile ||
+    callerProfile.status !== "Aktif" ||
+    callerProfile.role !== "admin"
+  ) {
+    return {
+      error: NextResponse.json(
+        { error: "Hanya Admin Institusi aktif yang diizinkan" },
+        { status: 403 }
+      ),
+    };
+  }
+
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  if (
+    !supabaseUrl ||
+    !serviceKey ||
+    serviceKey.includes("your_service_role_key") ||
+    serviceKey.includes("PLACEHOLDER")
+  ) {
+    return {
+      error: NextResponse.json(
+        { error: "SUPABASE_SERVICE_ROLE_KEY belum dikonfigurasi di server." },
+        { status: 503 }
+      ),
+    };
+  }
+
+  const adminClient = createSupabaseAdmin(supabaseUrl, serviceKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+
+  return { user, supabase, adminClient };
+}
+
+export async function PATCH(req: NextRequest) {
+  try {
+    const auth = await verifyAdminAndGetClient(req);
+    if ("error" in auth && auth.error) return auth.error;
+    const { supabase } = auth;
+
+    const body = (await req.json()) as { action?: string; email?: string };
+    const email = (body.email ?? "").trim();
+
+    if (body.action !== "reset-password" || !email) {
+      return NextResponse.json(
+        { error: "Aksi atau email tidak valid" },
+        { status: 400 }
+      );
+    }
+
+    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: `${req.nextUrl.origin}/auth/callback`,
+    });
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
+
+    return NextResponse.json({
+      ok: true,
+      message: `Email reset sandi dikirim ke ${email}`,
+    });
+  } catch {
+    return NextResponse.json(
+      { error: "Gagal mengirim email reset sandi" },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(req: NextRequest) {
+  try {
+    const auth = await verifyAdminAndGetClient(req);
+    if ("error" in auth && auth.error) return auth.error;
+    const { user, adminClient } = auth;
+
+    const targetId = req.nextUrl.searchParams.get("id")?.trim() ?? "";
+    if (!targetId) {
+      return NextResponse.json(
+        { error: "Parameter id pengguna wajib diisi" },
+        { status: 400 }
+      );
+    }
+    if (targetId === user.id) {
+      return NextResponse.json(
+        { error: "Admin tidak dapat menghapus akunnya sendiri" },
+        { status: 400 }
+      );
+    }
+
+    const { error: deleteError } =
+      await adminClient.auth.admin.deleteUser(targetId);
+    if (deleteError) {
+      return NextResponse.json(
+        { error: deleteError.message },
+        { status: 400 }
+      );
+    }
+
+    await adminClient.from("profiles").delete().eq("id", targetId);
+
+    return NextResponse.json({ ok: true, id: targetId });
+  } catch {
+    return NextResponse.json(
+      { error: "Gagal menghapus pengguna" },
+      { status: 500 }
+    );
+  }
+}
