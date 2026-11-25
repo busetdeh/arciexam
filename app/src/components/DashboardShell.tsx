@@ -12,6 +12,7 @@ export interface NavItem {
   label: string;
   href: string;
   icon: string;
+  children?: NavItem[];
 }
 
 interface DashboardShellProps {
@@ -72,21 +73,47 @@ export function DashboardShell({
                 item.href !== "/admin" &&
                 pathname.startsWith(item.href));
             return (
-              <Link
-                key={item.href}
-                href={item.href}
-                onClick={() => setMobileNavOpen(false)}
-                className={`flex items-center gap-3 px-3.5 py-2.5 rounded-lg font-label-lg text-label-lg transition-all ${
-                  active
-                    ? "bg-primary-container text-on-primary shadow-sm"
-                    : "text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
-                }`}
-              >
-                <span className="material-symbols-outlined text-[20px]">
-                  {item.icon}
-                </span>
-                <span>{item.label}</span>
-              </Link>
+              <div key={item.href} className="space-y-1">
+                <Link
+                  href={item.href}
+                  onClick={() => setMobileNavOpen(false)}
+                  className={`flex items-center gap-3 px-3.5 py-2.5 rounded-lg font-label-lg text-label-lg transition-all ${
+                    active
+                      ? "bg-primary-container text-on-primary shadow-sm"
+                      : "text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[20px]">
+                    {item.icon}
+                  </span>
+                  <span>{item.label}</span>
+                </Link>
+                {item.children && item.children.length > 0 && (
+                  <div className="pl-6 flex flex-col gap-1">
+                    {item.children.map((sub) => {
+                      const subActive =
+                        pathname === sub.href || pathname.startsWith(sub.href);
+                      return (
+                        <Link
+                          key={sub.href}
+                          href={sub.href}
+                          onClick={() => setMobileNavOpen(false)}
+                          className={`flex items-center gap-2.5 px-3 py-2 rounded-lg font-label-md text-xs transition-all ${
+                            subActive
+                              ? "bg-secondary text-on-secondary font-bold shadow-sm"
+                              : "text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
+                          }`}
+                        >
+                          <span className="material-symbols-outlined text-[16px]">
+                            {sub.icon}
+                          </span>
+                          <span>{sub.label}</span>
+                        </Link>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             );
           })}
         </nav>

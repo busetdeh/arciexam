@@ -4,17 +4,9 @@ import { jsPDF } from "jspdf";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import * as XLSX from "xlsx";
-import { DashboardShell, type NavItem } from "@/components/DashboardShell";
+import { ADMIN_NAV } from "@/app/admin/nav";
+import { DashboardShell } from "@/components/DashboardShell";
 import { useAuthUser } from "@/hooks/useAuthUser";
-
-const ADMIN_NAV: NavItem[] = [
-  { label: "Dasbor Admin", href: "/admin", icon: "dashboard" },
-  { label: "Sekolah & Institusi", href: "/admin/institutions", icon: "apartment" },
-  { label: "Paket Harga", href: "/admin/pricing", icon: "sell" },
-  { label: "Tagihan & Reporting", href: "/admin/billing", icon: "receipt_long" },
-  { label: "Konten Portal", href: "/admin/portal-content", icon: "web" },
-  { label: "Pengaturan & Integrasi", href: "/admin/settings", icon: "settings" },
-];
 
 type InvoiceStatus = "Belum Lunas" | "Lunas" | "Jatuh Tempo" | "Dibatalkan";
 
