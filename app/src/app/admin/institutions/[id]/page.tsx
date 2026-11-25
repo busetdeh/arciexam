@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { ADMIN_NAV } from "@/app/admin/nav";
 import { DashboardShell } from "@/components/DashboardShell";
 import { useAuthUser } from "@/hooks/useAuthUser";
+import { type ParsedCsvUser, parseUsersCsv } from "@/lib/csvUsers";
 
 interface InstitutionDetail {
   id: string;
@@ -68,6 +69,8 @@ export default function InstitutionDetailPage() {
     "Siswa / Mahasiswa" | "Guru / Dosen" | "Pengawas" | "Admin Institusi"
   >("Siswa / Mahasiswa");
   const [adding, setAdding] = useState(false);
+  const [csvPreview, setCsvPreview] = useState<ParsedCsvUser[]>([]);
+  const [importingCsv, setImportingCsv] = useState(false);
   const [banner, setBanner] = useState<{
     type: "ok" | "err";
     text: string;
@@ -206,6 +209,120 @@ export default function InstitutionDetailPage() {
     }
     setUsers((prev) => prev.filter((row) => row.id !== u.id));
     setBanner({ type: "ok", text: `Akun ${u.full_name} telah dihapus.` });
+  }
+
+  function downloadSchoolCsvTemplate() {
+    if (!institution) return;
+    const csv =
+      "nama,email,peran,sekolah,sandi\n" +
+      `Andi Siswa,andi.siswa@sch.id,Siswa,"${institution.name}",Password123!\n` +
+      `Budi Guru,budi.guru@sch.id,Guru,"${institution.name}",Password123!\n` +
+      `Siti Operator,siti.op@sch.id,Operator,"${institution.name}",Password123!\n`;
+    const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `template-anggota-${institution.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function handleCsvFile(e: React.ChangeEvent<HTMLInputElement>) {
+    if (!institution) return;
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const parsed = parseUsersCsv(String(reader.result ?? "")).map((row) => ({
+        ...row,
+        unit: institution.name,
+      }));
+      setCsvPreview(parsed);
+      setBanner(
+        parsed.length > 0
+          ? {
+              type: "ok",
+              text: `${parsed.length} baris terbaca untuk ${institution.name}. Klik "Impor ke Sekolah Ini" untuk memproses.`,
+            }
+          : {
+              type: "err",
+              text: "Tidak ada baris pengguna valid di file CSV.",
+            }
+      );
+    };
+    reader.readAsText(file);
+  }
+
+  async function handleImportSchoolCsv() {
+    if (!institution || csvPreview.length === 0 || importingCsv) return;
+    setImportingCsv(true);
+    setBanner(null);
+
+    try {
+      const res = await fetch("/api/admin/users", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ users: csvPreview }),
+      });
+      const data = (await res.json()) as {
+        error?: string;
+        createdUsers?: Array<{
+          id: string;
+          name: string;
+          email: string;
+          role: string;
+          unit: string;
+          canManageStudents?: boolean;
+        }>;
+        createdCount?: number;
+        errorCount?: number;
+        errors?: Array<{ email: string; error: string }>;
+      };
+      if (!res.ok) {
+        setBanner({
+          type: "err",
+          text: data.error ?? "Gagal mengimpor CSV anggota sekolah.",
+        });
+        return;
+      }
+
+      const roleToDb: Record<string, SchoolUserRow["role"]> = {
+        "Siswa / Mahasiswa": "mahasiswa",
+        "Guru / Dosen": "dosen",
+        Pengawas: "proctor",
+        "Admin Institusi": "admin",
+      };
+
+      if (Array.isArray(data.createdUsers) && data.createdUsers.length > 0) {
+        const mapped: SchoolUserRow[] = data.createdUsers.map((u) => ({
+          id: u.id,
+          email: u.email,
+          full_name: u.name,
+          role: roleToDb[u.role] ?? "mahasiswa",
+          institution: u.unit || institution.name,
+          can_manage_students: Boolean(u.canManageStudents),
+          status: "Aktif",
+        }));
+        setUsers((prev) => [...mapped, ...prev]);
+      }
+
+      setCsvPreview([]);
+      setBanner({
+        type: data.errorCount ? "err" : "ok",
+        text: `Impor CSV selesai: ${data.createdCount ?? 0} berhasil ditambahkan ke ${institution.name}${
+          data.errorCount
+            ? `, ${data.errorCount} gagal (${data.errors?.[0]?.email}: ${data.errors?.[0]?.error})`
+            : "."
+        }`,
+      });
+    } catch {
+      setBanner({
+        type: "err",
+        text: "Gagal menghubungi server saat impor CSV.",
+      });
+    } finally {
+      setImportingCsv(false);
+    }
   }
 
   const filteredUsers =
@@ -379,6 +496,43 @@ export default function InstitutionDetailPage() {
                   {adding ? "Menyimpan..." : "+ Tambah ke Sekolah"}
                 </button>
               </form>
+
+              <div className="pt-3 border-t border-outline-variant/20 flex flex-wrap items-center justify-between gap-3">
+                <div className="text-xs text-on-surface-variant">
+                  <strong>Impor Massal CSV untuk {institution.name}</strong> — kolom:{" "}
+                  <code>nama,email,peran,sekolah,sandi</code>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={downloadSchoolCsvTemplate}
+                    className="px-3 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-primary text-xs font-semibold"
+                  >
+                    Unduh Template CSV
+                  </button>
+                  <label className="px-3 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-primary text-xs font-bold cursor-pointer">
+                    Pilih File CSV
+                    <input
+                      type="file"
+                      accept=".csv,text/csv"
+                      onChange={handleCsvFile}
+                      className="hidden"
+                    />
+                  </label>
+                  {csvPreview.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={importingCsv}
+                      onClick={handleImportSchoolCsv}
+                      className="px-4 py-1.5 rounded-lg bg-secondary text-on-secondary text-xs font-bold disabled:opacity-50"
+                    >
+                      {importingCsv
+                        ? "Mengimpor..."
+                        : `Impor ${csvPreview.length} ke Sekolah Ini`}
+                    </button>
+                  )}
+                </div>
+              </div>
             </section>
 
             {/* Users & Invoices */}
