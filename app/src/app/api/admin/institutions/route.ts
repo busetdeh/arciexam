@@ -78,9 +78,28 @@ export async function GET(req: NextRequest) {
           .order("created_at", { ascending: false }),
       ]);
 
+      const passwordMap = new Map<string, string>();
+      const adminClient = createAdminClient();
+      if (adminClient && users && users.length > 0) {
+        const { data: authList } = await adminClient.auth.admin.listUsers({
+          perPage: 1000,
+        });
+        for (const authUser of authList?.users ?? []) {
+          const initialPw = authUser.user_metadata?.initial_password;
+          if (typeof initialPw === "string" && initialPw.length > 0) {
+            passwordMap.set(authUser.id, initialPw);
+          }
+        }
+      }
+
+      const enrichedUsers = (users ?? []).map((u) => ({
+        ...u,
+        initial_password: passwordMap.get(u.id) ?? null,
+      }));
+
       return NextResponse.json({
         institution,
-        users: users ?? [],
+        users: enrichedUsers,
         invoices: invoices ?? [],
       });
     }

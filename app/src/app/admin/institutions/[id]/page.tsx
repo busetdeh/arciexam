@@ -29,6 +29,7 @@ interface SchoolUserRow {
   institution: string;
   can_manage_students: boolean;
   status: "Aktif" | "Nonaktif";
+  initial_password?: string | null;
 }
 
 interface SchoolInvoiceRow {
@@ -70,6 +71,7 @@ export default function InstitutionDetailPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [roleFilter, setRoleFilter] = useState("Semua");
   const [classFilter, setClassFilter] = useState("Semua");
+  const [showPasswords, setShowPasswords] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkModalOpen, setBulkModalOpen] = useState(false);
   const [bulkClass, setBulkClass] = useState("Lulus");
@@ -144,7 +146,7 @@ export default function InstitutionDetailPage() {
       });
       const data = (await res.json()) as {
         error?: string;
-        user?: { id: string; name: string; email: string };
+        user?: { id: string; name: string; email: string; initial_password?: string };
       };
       if (!res.ok || !data.user) {
         setBanner({
@@ -170,6 +172,7 @@ export default function InstitutionDetailPage() {
           institution: institution.name,
           can_manage_students: dbRoleMap[newRole] === "admin",
           status: "Aktif",
+          initial_password: data.user!.initial_password ?? newPassword,
         },
         ...prev,
       ]);
@@ -292,6 +295,7 @@ export default function InstitutionDetailPage() {
           role: string;
           unit: string;
           canManageStudents?: boolean;
+          initial_password?: string;
         }>;
         createdCount?: number;
         errorCount?: number;
@@ -321,6 +325,7 @@ export default function InstitutionDetailPage() {
           institution: u.unit || institution.name,
           can_manage_students: Boolean(u.canManageStudents),
           status: "Aktif",
+          initial_password: u.initial_password ?? null,
         }));
         setUsers((prev) => [...mapped, ...prev]);
       }
@@ -753,6 +758,16 @@ export default function InstitutionDetailPage() {
                     Daftar Anggota Sekolah ({filteredUsers.length})
                   </h2>
                   <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowPasswords((prev) => !prev)}
+                      className="px-3 py-1.5 rounded-lg bg-surface-container-low hover:bg-surface-container text-primary text-xs font-semibold flex items-center gap-1"
+                    >
+                      <span className="material-symbols-outlined text-sm">
+                        {showPasswords ? "visibility_off" : "visibility"}
+                      </span>
+                      {showPasswords ? "Sembunyikan Sandi" : "Tampilkan Sandi"}
+                    </button>
                     <select
                       value={classFilter}
                       onChange={(e) => setClassFilter(e.target.value)}
@@ -835,6 +850,7 @@ export default function InstitutionDetailPage() {
                           </th>
                           <th className="py-3 pr-3">Nama</th>
                           <th className="py-3 pr-3">Email</th>
+                          <th className="py-3 pr-3">Kata Sandi</th>
                           <th className="py-3 pr-3">Peran</th>
                           <th className="py-3 pr-3">Sekolah</th>
                           <th className="py-3 pr-3">Kelas</th>
@@ -863,6 +879,19 @@ export default function InstitutionDetailPage() {
                               </td>
                               <td className="py-3 pr-3 text-xs text-on-surface-variant">
                                 {u.email}
+                              </td>
+                              <td className="py-3 pr-3 text-xs font-mono">
+                                {u.initial_password ? (
+                                  <span className="px-2 py-0.5 rounded bg-surface-container-low text-primary font-semibold">
+                                    {showPasswords
+                                      ? u.initial_password
+                                      : "••••••••"}
+                                  </span>
+                                ) : (
+                                  <span className="text-on-surface-variant italic">
+                                    Terenkripsi
+                                  </span>
+                                )}
                               </td>
                               <td className="py-3 pr-3 text-xs">
                                 {ROLE_LABEL[u.role] ?? u.role}

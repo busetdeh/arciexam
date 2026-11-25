@@ -94,6 +94,7 @@ export async function POST(req: NextRequest) {
           full_name: name,
           role: dbRole,
           institution: unit,
+          initial_password: password,
         },
       });
 
@@ -130,6 +131,7 @@ export async function POST(req: NextRequest) {
           unit,
           status: "Aktif" as const,
           canManageStudents: dbRole === "admin",
+          initial_password: password,
         },
       },
       { status: 201 }
@@ -355,6 +357,7 @@ export async function PUT(req: NextRequest) {
       unit: string;
       status: "Aktif";
       canManageStudents: boolean;
+      initial_password: string;
     }> = [];
     const errors: Array<{ email: string; error: string }> = [];
 
@@ -362,6 +365,7 @@ export async function PUT(req: NextRequest) {
       const name = (row.name ?? "").trim();
       const email = (row.email ?? "").trim();
       const password = (row.password ?? "Password123!").trim();
+      const finalPassword = password.length >= 6 ? password : "Password123!";
       const unit = (row.unit ?? "Institusi").trim();
       const uiRole = row.role ?? "Siswa / Mahasiswa";
       const dbRole = ROLE_TO_DB[uiRole] ?? "mahasiswa";
@@ -374,12 +378,13 @@ export async function PUT(req: NextRequest) {
       const { data: created, error: createError } =
         await adminClient.auth.admin.createUser({
           email,
-          password: password.length >= 6 ? password : "Password123!",
+          password: finalPassword,
           email_confirm: true,
           user_metadata: {
             full_name: name,
             role: dbRole,
             institution: unit,
+            initial_password: finalPassword,
           },
         });
 
@@ -414,6 +419,7 @@ export async function PUT(req: NextRequest) {
         unit,
         status: "Aktif",
         canManageStudents: dbRole === "admin",
+        initial_password: finalPassword,
       });
     }
 
