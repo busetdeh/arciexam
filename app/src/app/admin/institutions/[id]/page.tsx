@@ -46,6 +46,14 @@ const ROLE_LABEL: Record<string, string> = {
   admin: "Operator / Admin",
 };
 
+function splitSchoolAndClass(raw: string): { school: string; className: string } {
+  const match = raw.match(/^(.*?)\s*\(([^)]+)\)\s*$/);
+  if (match) {
+    return { school: match[1].trim(), className: match[2].trim() };
+  }
+  return { school: raw.trim() || "—", className: "—" };
+}
+
 export default function InstitutionDetailPage() {
   const params = useParams<{ id: string }>();
   const institutionId = params?.id ?? "";
@@ -569,26 +577,40 @@ export default function InstitutionDetailPage() {
                           <th className="py-3 pr-3">Nama</th>
                           <th className="py-3 pr-3">Email</th>
                           <th className="py-3 pr-3">Peran</th>
-                          <th className="py-3 pr-3">Sekolah / Kelas</th>
+                          <th className="py-3 pr-3">Sekolah</th>
+                          <th className="py-3 pr-3">Kelas</th>
                           <th className="py-3 pr-3">Status</th>
                           <th className="py-3">Aksi</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-outline-variant/20">
-                        {filteredUsers.map((u) => (
-                          <tr key={u.id}>
-                            <td className="py-3 pr-3 font-semibold text-primary">
-                              {u.full_name}
-                            </td>
-                            <td className="py-3 pr-3 text-xs text-on-surface-variant">
-                              {u.email}
-                            </td>
-                            <td className="py-3 pr-3 text-xs">
-                              {ROLE_LABEL[u.role] ?? u.role}
-                            </td>
-                            <td className="py-3 pr-3 text-xs text-on-surface-variant">
-                              {u.institution}
-                            </td>
+                        {filteredUsers.map((u) => {
+                          const { school, className } = splitSchoolAndClass(
+                            u.institution
+                          );
+                          return (
+                            <tr key={u.id}>
+                              <td className="py-3 pr-3 font-semibold text-primary">
+                                {u.full_name}
+                              </td>
+                              <td className="py-3 pr-3 text-xs text-on-surface-variant">
+                                {u.email}
+                              </td>
+                              <td className="py-3 pr-3 text-xs">
+                                {ROLE_LABEL[u.role] ?? u.role}
+                              </td>
+                              <td className="py-3 pr-3 text-xs text-on-surface-variant">
+                                {school}
+                              </td>
+                              <td className="py-3 pr-3 text-xs">
+                                {className !== "—" ? (
+                                  <span className="px-2 py-0.5 rounded bg-secondary-fixed text-on-secondary-fixed font-semibold">
+                                    {className}
+                                  </span>
+                                ) : (
+                                  <span className="text-on-surface-variant">—</span>
+                                )}
+                              </td>
                             <td className="py-3 pr-3">
                               <button
                                 type="button"
@@ -612,7 +634,8 @@ export default function InstitutionDetailPage() {
                               </button>
                             </td>
                           </tr>
-                        ))}
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
