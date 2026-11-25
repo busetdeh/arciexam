@@ -214,10 +214,10 @@ export default function InstitutionDetailPage() {
   function downloadSchoolCsvTemplate() {
     if (!institution) return;
     const csv =
-      "nama,email,peran,sekolah,sandi\n" +
-      `Andi Siswa,andi.siswa@sch.id,Siswa,"${institution.name}",Password123!\n` +
-      `Budi Guru,budi.guru@sch.id,Guru,"${institution.name}",Password123!\n` +
-      `Siti Operator,siti.op@sch.id,Operator,"${institution.name}",Password123!\n`;
+      "nama,email,peran,sekolah,kelas,sandi\n" +
+      `Andi Siswa,andi.siswa@sch.id,Siswa,"${institution.name}",VII-A,Password123!\n` +
+      `Budi Guru,budi.guru@sch.id,Guru,"${institution.name}",-,Password123!\n` +
+      `Siti Operator,siti.op@sch.id,Operator,"${institution.name}",-,Password123!\n`;
     const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -235,7 +235,9 @@ export default function InstitutionDetailPage() {
     reader.onload = () => {
       const parsed = parseUsersCsv(String(reader.result ?? "")).map((row) => ({
         ...row,
-        unit: institution.name,
+        unit: row.className
+          ? `${institution.name} (${row.className})`
+          : institution.name,
       }));
       setCsvPreview(parsed);
       setBanner(
@@ -567,6 +569,7 @@ export default function InstitutionDetailPage() {
                           <th className="py-3 pr-3">Nama</th>
                           <th className="py-3 pr-3">Email</th>
                           <th className="py-3 pr-3">Peran</th>
+                          <th className="py-3 pr-3">Sekolah / Kelas</th>
                           <th className="py-3 pr-3">Status</th>
                           <th className="py-3">Aksi</th>
                         </tr>
@@ -582,6 +585,9 @@ export default function InstitutionDetailPage() {
                             </td>
                             <td className="py-3 pr-3 text-xs">
                               {ROLE_LABEL[u.role] ?? u.role}
+                            </td>
+                            <td className="py-3 pr-3 text-xs text-on-surface-variant">
+                              {u.institution}
                             </td>
                             <td className="py-3 pr-3">
                               <button

@@ -9,6 +9,7 @@ export interface ParsedCsvUser {
   email: string;
   role: UiUserRole;
   unit: string;
+  className?: string;
   password: string;
 }
 
@@ -81,10 +82,12 @@ export function parseUsersCsv(csvText: string): ParsedCsvUser[] {
           (c) =>
             c.includes("unit") ||
             c.includes("sekolah") ||
-            c.includes("institusi") ||
-            c.includes("kelas")
+            c.includes("institusi")
         )
       : 3,
+    className: hasHeader
+      ? firstCols.findIndex((c) => c.includes("kelas") || c.includes("class"))
+      : -1,
     password: hasHeader
       ? firstCols.findIndex((c) => c.includes("pass") || c.includes("sandi"))
       : 4,
@@ -98,18 +101,29 @@ export function parseUsersCsv(csvText: string): ParsedCsvUser[] {
     const name = (cols[colIdx.name >= 0 ? colIdx.name : 0] ?? "").trim();
     const email = (cols[colIdx.email >= 0 ? colIdx.email : 1] ?? "").trim();
     const roleRaw = cols[colIdx.role >= 0 ? colIdx.role : 2] ?? "Siswa";
-    const unit = (cols[colIdx.unit >= 0 ? colIdx.unit : 3] ?? "Institusi").trim();
+    const baseUnit = (
+      cols[colIdx.unit >= 0 ? colIdx.unit : 3] ?? "Institusi"
+    ).trim();
+    const className =
+      colIdx.className >= 0 ? (cols[colIdx.className] ?? "").trim() : "";
     const password = (
       cols[colIdx.password >= 0 ? colIdx.password : 4] ?? "Password123!"
     ).trim();
 
     if (!name || !email || !email.includes("@")) continue;
 
+    const cleanClass = className && className !== "-" ? className : "";
+    const unit =
+      cleanClass && !baseUnit.includes(cleanClass)
+        ? `${baseUnit || "Institusi"} (${cleanClass})`
+        : baseUnit || "Institusi";
+
     users.push({
       name,
       email,
       role: normalizeRoleLabel(roleRaw),
-      unit: unit || "Institusi",
+      unit,
+      ...(cleanClass ? { className: cleanClass } : {}),
       password: password.length >= 6 ? password : "Password123!",
     });
   }
