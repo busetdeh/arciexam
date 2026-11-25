@@ -221,6 +221,12 @@ function StaffLoginContent() {
           </Link>
 
           <nav className="flex items-center gap-3">
+            <div className="hidden md:flex items-center gap-1.5 px-3 py-1 bg-surface-container-low rounded-full">
+              <span className="w-2 h-2 rounded-full bg-on-tertiary-container animate-pulse" />
+              <span className="font-label-md text-label-md text-on-surface">
+                TLS 1.3 Terenkripsi
+              </span>
+            </div>
             <Link
               href="/login"
               className="px-3 py-1.5 rounded-lg bg-surface-container-low text-xs font-semibold text-primary hover:bg-surface-container"

@@ -58,12 +58,6 @@ export function PortalHeader() {
 
         <div className="flex items-center gap-2 sm:gap-3">
           <LanguageSwitcher />
-          <div className="hidden xl:flex items-center gap-1.5 px-3 py-1 bg-surface-container-low rounded-full">
-            <span className="w-2 h-2 rounded-full bg-on-tertiary-container animate-pulse" />
-            <span className="font-label-md text-label-md text-on-surface">
-              TLS 1.3 Terenkripsi
-            </span>
-          </div>
 
           <Link
             href="/login"
