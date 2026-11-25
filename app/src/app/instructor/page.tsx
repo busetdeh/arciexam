@@ -3,9 +3,12 @@
 import Link from "next/link";
 import { useState } from "react";
 import { DashboardShell, type NavItem } from "@/components/DashboardShell";
+import { useAuthUser } from "@/hooks/useAuthUser";
+import { useExamStore } from "@/store/examStore";
 
 const INSTRUCTOR_NAV: NavItem[] = [
   { label: "Dasbor Guru / Dosen", href: "/instructor", icon: "dashboard" },
+  { label: "Manajemen Siswa", href: "/instructor/students", icon: "group" },
   { label: "Exam Builder", href: "/instructor/builder", icon: "build" },
   { label: "Analitik & Hasil", href: "/instructor/analytics", icon: "analytics" },
   { label: "Konsol Pengawas", href: "/proctor", icon: "videocam" },
@@ -13,92 +16,118 @@ const INSTRUCTOR_NAV: NavItem[] = [
 
 type ExamStatus = "Semua" | "Published" | "Draft" | "Completed";
 
-const EXAMS = [
-  {
-    id: "EX-301",
-    title: "Algoritma & Struktur Data / Informatika XII",
-    level: "SMU/SMK & S1",
-    status: "Published" as const,
-    participants: 142,
-    avgScore: "84.2",
-    flags: 2,
-  },
-  {
-    id: "EX-205",
-    title: "Matematika Peminatan: Kalkulus & Vektor",
-    level: "SMA Kelas XI",
-    status: "Draft" as const,
-    participants: 0,
-    avgScore: "—",
-    flags: 0,
-  },
-  {
-    id: "EX-109",
-    title: "Ujian Tengah Semester IPA Terpadu",
-    level: "SMP Kelas IX",
-    status: "Completed" as const,
-    participants: 210,
-    avgScore: "79.6",
-    flags: 4,
-  },
-];
-
 export default function InstructorDashboardPage() {
+  const { exams, attempts, addOrUpdateExam } = useExamStore();
+  const { profile } = useAuthUser(
+    "Agus Salim, S.Pd.",
+    "NUPTK: 4532761662 • SMAN 1 Jakarta"
+  );
   const [filter, setFilter] = useState<ExamStatus>("Semua");
+  const [qtiExported, setQtiExported] = useState(false);
 
   const filtered =
-    filter === "Semua" ? EXAMS : EXAMS.filter((e) => e.status === filter);
+    filter === "Semua" ? exams : exams.filter((e) => e.status === filter);
+
+  const avgScore =
+    attempts.length > 0
+      ? (
+          attempts.reduce((sum, a) => sum + a.score, 0) / attempts.length
+        ).toFixed(1)
+      : "—";
+
+  const totalQuestions = exams.reduce((sum, e) => sum + e.questions.length, 0);
+
+  function exportQtiJson() {
+    const payload = JSON.stringify(
+      exams.map((e) => ({
+        examId: e.id,
+        title: e.title,
+        level: e.level,
+        questions: e.questions,
+      })),
+      null,
+      2
+    );
+    const blob = new Blob([payload], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "arci-question-bank-qti.json";
+    a.click();
+    URL.revokeObjectURL(url);
+    setQtiExported(true);
+    setTimeout(() => setQtiExported(false), 2500);
+  }
 
   return (
     <DashboardShell
       roleLabel="Pusat Guru / Dosen"
-      userName="Dr. Ratna Dewi, M.Kom."
-      userMeta="NUPTK / NIDN: 0014088702"
+      userName="Agus Salim, S.Pd."
+      userMeta="NUPTK: 4532761662 • SMAN 1 Jakarta"
       navItems={INSTRUCTOR_NAV}
     >
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="font-headline-lg text-headline-lg-mobile sm:text-headline-lg text-primary font-bold">
-              Dasbor Manajemen Ujian
+              Dasbor Guru / Dosen — {profile.fullName}
             </h1>
             <p className="font-body-md text-on-surface-variant">
-              Kelola bank soal QTI 2.1, jadwalkan evaluasi, dan pantau hasil
-              peserta SMP, SMU/SMK, maupun Perguruan Tinggi.
+              Kelola ujian, bank soal QTI 2.1, dan pantau performa peserta SMP,
+              SMU/SMK, maupun Perguruan Tinggi.
             </p>
           </div>
-          <Link
-            href="/instructor/builder"
-            className="px-5 py-2.5 rounded-lg bg-primary hover:bg-primary-container text-on-primary font-label-lg text-sm font-bold inline-flex items-center gap-2 shadow-sm"
-          >
-            <span className="material-symbols-outlined text-[18px]">add</span>
-            <span>Buat Ujian Baru</span>
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={exportQtiJson}
+              className="px-4 py-2.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-primary font-label-lg text-xs font-bold"
+            >
+              {qtiExported ? "Bank Soal Diekspor ✓" : "Ekspor Bank Soal (JSON)"}
+            </button>
+            <Link
+              href="/instructor/builder"
+              className="px-5 py-2.5 rounded-lg bg-primary hover:bg-primary-container text-on-primary font-label-lg text-xs font-bold inline-flex items-center gap-1.5 shadow-sm"
+            >
+              <span className="material-symbols-outlined text-[18px]">add</span>
+              <span>Buat Ujian Baru</span>
+            </Link>
+          </div>
         </div>
 
         {/* Quick Stats */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
           <div className="bg-surface-container-lowest rounded-xl p-5 shadow-sm border border-outline-variant/20">
             <span className="text-xs text-on-surface-variant">
-              Total Peserta Aktif
+              Total Ujian
             </span>
             <div className="font-display-lg text-primary font-bold mt-1">
-              352
+              {exams.length}
             </div>
           </div>
           <div className="bg-surface-container-lowest rounded-xl p-5 shadow-sm border border-outline-variant/20">
             <span className="text-xs text-on-surface-variant">
-              Rata-Rata Nilai Kelas
+              Bank Soal Aktif
             </span>
             <div className="font-display-lg text-secondary font-bold mt-1">
-              81.9
+              {totalQuestions}
             </div>
           </div>
           <div className="bg-surface-container-lowest rounded-xl p-5 shadow-sm border border-outline-variant/20">
             <span className="text-xs text-on-surface-variant">
-              Flag Anomali AI
+              Rata-Rata Nilai
             </span>
-            <div className="font-display-lg text-error font-bold mt-1">6</div>
+            <div className="font-display-lg text-on-tertiary-container font-bold mt-1">
+              {avgScore}
+            </div>
+          </div>
+          <div className="bg-surface-container-lowest rounded-xl p-5 shadow-sm border border-outline-variant/20">
+            <span className="text-xs text-on-surface-variant">
+              Total Pengumpulan
+            </span>
+            <div className="font-display-lg text-primary font-bold mt-1">
+              {attempts.length}
+            </div>
           </div>
         </div>
 
@@ -106,7 +135,7 @@ export default function InstructorDashboardPage() {
         <section className="bg-surface-container-lowest rounded-xl p-6 shadow-sm border border-outline-variant/20 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="font-headline-sm text-primary font-bold">
-              Daftar Ujian Saya
+              Daftar Ujian &amp; Status Publikasi
             </h2>
             <div className="flex flex-wrap gap-1.5">
               {(["Semua", "Published", "Draft", "Completed"] as ExamStatus[]).map(
@@ -129,56 +158,75 @@ export default function InstructorDashboardPage() {
           </div>
 
           <div className="space-y-3">
-            {filtered.map((exam) => (
-              <div
-                key={exam.id}
-                className="p-4 rounded-xl bg-surface-container-low flex flex-col md:flex-row md:items-center justify-between gap-4"
-              >
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-mono font-bold text-secondary">
-                      {exam.id}
-                    </span>
-                    <span className="px-2 py-0.5 rounded bg-surface-container-lowest text-[11px] font-semibold text-primary">
-                      {exam.level}
-                    </span>
-                    <span
-                      className={`px-2 py-0.5 rounded text-[11px] font-bold ${
-                        exam.status === "Published"
-                          ? "bg-tertiary-fixed text-on-tertiary-fixed"
-                          : exam.status === "Draft"
-                          ? "bg-secondary-fixed text-on-secondary-fixed"
-                          : "bg-surface-container-high text-on-surface-variant"
-                      }`}
-                    >
-                      {exam.status}
-                    </span>
+            {filtered.map((exam) => {
+              const examAttempts = attempts.filter((a) => a.examId === exam.id);
+              return (
+                <div
+                  key={exam.id}
+                  className="p-4 rounded-xl bg-surface-container-low flex flex-col md:flex-row md:items-center justify-between gap-4"
+                >
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-xs font-mono font-bold text-secondary">
+                        {exam.id}
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-surface-container-lowest text-[11px] font-semibold text-primary">
+                        {exam.level}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded text-[11px] font-bold ${
+                          exam.status === "Published"
+                            ? "bg-tertiary-fixed text-on-tertiary-fixed"
+                            : exam.status === "Draft"
+                            ? "bg-secondary-fixed text-on-secondary-fixed"
+                            : "bg-surface-container-high text-on-surface-variant"
+                        }`}
+                      >
+                        {exam.status}
+                      </span>
+                    </div>
+                    <h3 className="font-label-lg text-primary font-bold mt-1">
+                      {exam.title}
+                    </h3>
+                    <p className="text-xs text-on-surface-variant mt-0.5">
+                      {exam.questions.length} Soal • {exam.durationMinutes}{" "}
+                      Menit • {examAttempts.length} Submit • Kode:{" "}
+                      {exam.accessCode}
+                    </p>
                   </div>
-                  <h3 className="font-label-lg text-primary font-bold mt-1">
-                    {exam.title}
-                  </h3>
-                  <p className="text-xs text-on-surface-variant mt-0.5">
-                    {exam.participants} Peserta • Rata-rata: {exam.avgScore} •
-                    Flag AI: {exam.flags}
-                  </p>
-                </div>
 
-                <div className="flex flex-wrap gap-2">
-                  <Link
-                    href="/instructor/builder"
-                    className="px-3 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-primary text-xs font-semibold"
-                  >
-                    Edit Soal
-                  </Link>
-                  <Link
-                    href="/instructor/analytics"
-                    className="px-3 py-1.5 rounded-lg bg-primary text-on-primary text-xs font-semibold"
-                  >
-                    Analitik
-                  </Link>
+                  <div className="flex flex-wrap gap-2">
+                    {exam.status === "Draft" && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          addOrUpdateExam({
+                            ...exam,
+                            status: "Published",
+                            scheduleLabel: "TERJADWAL • AKTIF",
+                          })
+                        }
+                        className="px-3 py-1.5 rounded-lg bg-tertiary-fixed text-on-tertiary-fixed text-xs font-bold"
+                      >
+                        Terbitkan
+                      </button>
+                    )}
+                    <Link
+                      href={`/instructor/builder/${exam.id}`}
+                      className="px-3 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-primary text-xs font-semibold"
+                    >
+                      Edit Soal
+                    </Link>
+                    <Link
+                      href={`/instructor/analytics/${exam.id}`}
+                      className="px-3 py-1.5 rounded-lg bg-primary text-on-primary text-xs font-semibold"
+                    >
+                      Analitik
+                    </Link>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       </div>

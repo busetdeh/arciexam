@@ -1,0 +1,218 @@
+-- ARCI EXAM — Complete Supabase Schema & Production RLS
+-- Run in Supabase Dashboard -> SQL Editor
+
+create extension if not exists "pgcrypto";
+
+-- ============================================================
+-- TABLES
+-- ============================================================
+
+create table if not exists public.profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  email text default '',
+  full_name text not null default '',
+  role text not null default 'mahasiswa'
+    check (role in ('mahasiswa', 'dosen', 'proctor', 'admin')),
+  institution text default '',
+  can_manage_students boolean not null default false,
+  status text not null default 'Aktif' check (status in ('Aktif', 'Nonaktif')),
+  created_at timestamptz default now(),
+  updated_at timestamptz default now()
+);
+
+create table if not exists public.exams (
+  id text primary key,
+  title text not null,
+  level text not null default 'SMP, SMU/SMK & S1',
+  schedule_label text default '',
+  duration_minutes int not null default 90,
+  proctoring boolean not null default true,
+  randomize boolean not null default true,
+  access_code text default '',
+  status text not null default 'Draft'
+    check (status in ('Draft', 'Published', 'Completed')),
+  questions jsonb not null default '[]'::jsonb,
+  created_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz default now(),
+  updated_at timestamptz default now()
+);
+
+create table if not exists public.exam_attempts (
+  id text primary key,
+  exam_id text references public.exams(id) on delete cascade,
+  user_id uuid references auth.users(id) on delete cascade,
+  student_name text not null default '',
+  answers jsonb not null default '{}'::jsonb,
+  score int not null default 0,
+  correct_count int not null default 0,
+  total_questions int not null default 0,
+  integrity_score int not null default 100,
+  sha256 text not null default '',
+  regrade_requested boolean not null default false,
+  submitted_at timestamptz default now()
+);
+
+create table if not exists public.proctor_logs (
+  id uuid primary key default gen_random_uuid(),
+  exam_id text references public.exams(id) on delete cascade,
+  student_id uuid references auth.users(id) on delete set null,
+  student_name text default '',
+  event_type text not null,
+  message text not null default '',
+  proctor_id uuid references auth.users(id) on delete set null,
+  created_at timestamptz default now()
+);
+
+create table if not exists public.system_settings (
+  owner_id uuid primary key references auth.users(id) on delete cascade,
+  gaze_sensitivity text default 'Standar (5 detik di luar layar)',
+  vad_enabled boolean default true,
+  smtp_host text default '',
+  smtp_port int default 587,
+  slack_webhook text default '',
+  primary_color text default '#000922',
+  secondary_color text default '#006591',
+  api_key text default '',
+  lms_webhook text default '',
+  created_at timestamptz default now(),
+  updated_at timestamptz default now()
+);
+
+-- ============================================================
+-- TRIGGERS
+-- ============================================================
+create or replace function public.set_updated_at()
+returns trigger language plpgsql as $$
+begin
+  new.updated_at = now();
+  return new;
+end;
+$$;
+
+drop trigger if exists profiles_updated_at on public.profiles;
+create trigger profiles_updated_at before update on public.profiles
+  for each row execute function public.set_updated_at();
+
+drop trigger if exists exams_updated_at on public.exams;
+create trigger exams_updated_at before update on public.exams
+  for each row execute function public.set_updated_at();
+
+drop trigger if exists settings_updated_at on public.system_settings;
+create trigger settings_updated_at before update on public.system_settings
+  for each row execute function public.set_updated_at();
+
+create or replace function public.handle_new_user()
+returns trigger language plpgsql security definer as $$
+begin
+  insert into public.profiles (id, email, full_name, role, institution)
+  values (
+    new.id,
+    coalesce(new.email, ''),
+    coalesce(new.raw_user_meta_data->>'full_name', ''),
+    coalesce(new.raw_user_meta_data->>'role', 'mahasiswa'),
+    coalesce(new.raw_user_meta_data->>'institution', '')
+  )
+  on conflict (id) do nothing;
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+-- ============================================================
+-- ROW LEVEL SECURITY (RLS)
+-- ============================================================
+alter table public.profiles enable row level security;
+alter table public.exams enable row level security;
+alter table public.exam_attempts enable row level security;
+alter table public.proctor_logs enable row level security;
+alter table public.system_settings enable row level security;
+
+create or replace function public.get_my_role()
+returns text language sql security definer stable as $$
+  select role from public.profiles where id = auth.uid();
+$$;
+
+-- PROFILES
+drop policy if exists "profiles_select_own" on public.profiles;
+create policy "profiles_select_own" on public.profiles
+  for select using (auth.uid() = id);
+
+drop policy if exists "profiles_update_own" on public.profiles;
+create policy "profiles_update_own" on public.profiles
+  for update using (auth.uid() = id);
+
+drop policy if exists "profiles_insert_own" on public.profiles;
+create policy "profiles_insert_own" on public.profiles
+  for insert with check (auth.uid() = id);
+
+drop policy if exists "profiles_admin_select" on public.profiles;
+create policy "profiles_admin_select" on public.profiles
+  for select using (public.get_my_role() in ('admin', 'dosen'));
+
+drop policy if exists "profiles_admin_update" on public.profiles;
+create policy "profiles_admin_update" on public.profiles
+  for update using (public.get_my_role() = 'admin');
+
+-- EXAMS
+drop policy if exists "exams_read_published" on public.exams;
+create policy "exams_read_published" on public.exams
+  for select using (status = 'Published');
+
+drop policy if exists "exams_read_own" on public.exams;
+create policy "exams_read_own" on public.exams
+  for select using (auth.uid() = created_by);
+
+drop policy if exists "exams_proctor_select" on public.exams;
+create policy "exams_proctor_select" on public.exams
+  for select using (public.get_my_role() in ('proctor', 'admin', 'dosen'));
+
+drop policy if exists "exams_insert_dosen_admin" on public.exams;
+create policy "exams_insert_dosen_admin" on public.exams
+  for insert with check (public.get_my_role() in ('dosen', 'admin'));
+
+drop policy if exists "exams_update_own" on public.exams;
+create policy "exams_update_own" on public.exams
+  for update using (auth.uid() = created_by or public.get_my_role() = 'admin');
+
+drop policy if exists "exams_delete_own" on public.exams;
+create policy "exams_delete_own" on public.exams
+  for delete using (auth.uid() = created_by or public.get_my_role() = 'admin');
+
+-- EXAM ATTEMPTS
+drop policy if exists "attempts_select_own" on public.exam_attempts;
+create policy "attempts_select_own" on public.exam_attempts
+  for select using (auth.uid() = user_id);
+
+drop policy if exists "attempts_insert_own" on public.exam_attempts;
+create policy "attempts_insert_own" on public.exam_attempts
+  for insert with check (auth.uid() = user_id);
+
+drop policy if exists "attempts_update_own" on public.exam_attempts;
+create policy "attempts_update_own" on public.exam_attempts
+  for update using (auth.uid() = user_id);
+
+drop policy if exists "attempts_staff_select" on public.exam_attempts;
+create policy "attempts_staff_select" on public.exam_attempts
+  for select using (public.get_my_role() in ('dosen', 'proctor', 'admin'));
+
+-- PROCTOR LOGS
+drop policy if exists "logs_proctor_all" on public.proctor_logs;
+create policy "logs_proctor_all" on public.proctor_logs
+  for all using (public.get_my_role() in ('proctor', 'admin'));
+
+drop policy if exists "logs_student_own" on public.proctor_logs;
+create policy "logs_student_own" on public.proctor_logs
+  for select using (auth.uid() = student_id);
+
+-- SYSTEM SETTINGS
+drop policy if exists "settings_admin_all" on public.system_settings;
+create policy "settings_admin_all" on public.system_settings
+  for all using (public.get_my_role() = 'admin');
+
+drop policy if exists "settings_read_authenticated" on public.system_settings;
+create policy "settings_read_authenticated" on public.system_settings
+  for select using (auth.role() = 'authenticated');

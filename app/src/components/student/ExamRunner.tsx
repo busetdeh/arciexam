@@ -1,0 +1,755 @@
+"use client";
+
+import { Dialog, DialogPanel, DialogTitle } from "@headlessui/react";
+import type { RealtimeChannel } from "@supabase/supabase-js";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { useAuthUser } from "@/hooks/useAuthUser";
+import { createClient } from "@/lib/supabase/client";
+import { syncAttemptToSupabase } from "@/lib/supabase/dbSync";
+import { useExamStore } from "@/store/examStore";
+
+export function ExamRunner({ examId }: { examId?: string }) {
+  const router = useRouter();
+  const { exams, settings, submitAttempt, recordServerAttempt } = useExamStore();
+  const { profile } = useAuthUser("M. Rayhan Al-Farisi", "Peserta Ujian");
+
+  const exam =
+    exams.find((e) => e.id === examId) ??
+    exams.find((e) => e.status === "Published") ??
+    exams[0];
+
+  const [sessionId] = useState(
+    () => `stu-${Math.random().toString(36).slice(2, 8)}`
+  );
+  const [currentIdx, setCurrentIdx] = useState(0);
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [flagged, setFlagged] = useState<Record<string, boolean>>({});
+  const [secondsLeft, setSecondsLeft] = useState(
+    (exam?.durationMinutes ?? 90) * 60
+  );
+  const [lastSaved, setLastSaved] = useState<string>("Baru saja");
+  const [autoSaveBadge, setAutoSaveBadge] = useState<string>("Siap");
+  const [submitModalOpen, setSubmitModalOpen] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const attemptIdRef = useRef(
+    `att-draft-${exam?.id ?? "ex"}-${Date.now().toString(36)}`
+  );
+
+  // Live Proctoring states
+  const [integrity, setIntegrity] = useState(100);
+  const [lastAlert, setLastAlert] = useState<string | null>(null);
+  const [pausedByProctor, setPausedByProctor] = useState(false);
+  const [proctorBanner, setProctorBanner] = useState<string | null>(null);
+  const [cameraActive, setCameraActive] = useState(false);
+  const [realtimeStatus, setRealtimeStatus] = useState("Menghubungkan...");
+
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const channelRef = useRef<RealtimeChannel | null>(null);
+
+  // Restore local draft on mount
+  useEffect(() => {
+    if (!exam) return;
+    try {
+      const saved = localStorage.getItem(`arci-draft-${exam.id}`);
+      if (saved) {
+        const parsed = JSON.parse(saved) as Record<string, string>;
+        if (parsed && typeof parsed === "object") {
+          setAnswers(parsed);
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }, [exam?.id]);
+
+  // Persist local draft immediately when answers change
+  useEffect(() => {
+    if (!exam || submitted) return;
+    try {
+      localStorage.setItem(`arci-draft-${exam.id}`, JSON.stringify(answers));
+    } catch {
+      // ignore
+    }
+  }, [answers, exam, submitted]);
+
+  // Auto-save draft to server every 30s
+  useEffect(() => {
+    if (!exam || submitted) return;
+    const interval = setInterval(async () => {
+      try {
+        const res = await fetch("/api/draft", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            attemptId: attemptIdRef.current,
+            examId: exam.id,
+            answers,
+            integrityScore: integrity,
+          }),
+        });
+        if (res.ok) {
+          const timeStr = new Date().toLocaleTimeString("id-ID", {
+            hour: "2-digit",
+            minute: "2-digit",
+            second: "2-digit",
+          });
+          setLastSaved(timeStr);
+          setAutoSaveBadge(`Tersimpan ${timeStr}`);
+        }
+      } catch {
+        // silent fallback
+      }
+    }, 30000);
+    return () => clearInterval(interval);
+  }, [exam, submitted, answers, integrity]);
+
+  // Warn before closing tab during active exam
+  useEffect(() => {
+    if (submitted) return;
+    const handler = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handler);
+    return () => window.removeEventListener("beforeunload", handler);
+  }, [submitted]);
+
+  // Countdown timer (pauses when proctor pauses session)
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (!pausedByProctor) {
+        setSecondsLeft((s) => (s > 0 ? s - 1 : 0));
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [pausedByProctor]);
+
+  // Local webcam stream
+  useEffect(() => {
+    if (!exam?.proctoring) return;
+    let stream: MediaStream | null = null;
+    let cancelled = false;
+
+    navigator.mediaDevices
+      ?.getUserMedia({ video: { width: 320, height: 180 }, audio: false })
+      .then((s) => {
+        if (cancelled) {
+          s.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        stream = s;
+        setCameraActive(true);
+        if (videoRef.current) {
+          videoRef.current.srcObject = s;
+        }
+      })
+      .catch(() => {
+        setCameraActive(false);
+      });
+
+    return () => {
+      cancelled = true;
+      stream?.getTracks().forEach((t) => t.stop());
+    };
+  }, [exam?.proctoring]);
+
+  // Supabase Realtime Presence + Broadcast channel
+  useEffect(() => {
+    if (!exam) return;
+    const supabase = createClient();
+    const channel = supabase.channel("arci-proctor-live", {
+      config: { presence: { key: sessionId } },
+    });
+
+    channel
+      .on("broadcast", { event: "proctor_action" }, ({ payload }) => {
+        if (payload?.targetId !== sessionId) return;
+        if (payload.type === "warn") {
+          setIntegrity((v) => Math.max(0, v - 5));
+          setProctorBanner(
+            "Peringatan dari Pengawas: Harap tetap fokus pada layar ujian."
+          );
+        } else if (payload.type === "pause") {
+          setPausedByProctor(Boolean(payload.paused));
+          setProctorBanner(
+            payload.paused
+              ? "Sesi Anda dijeda sementara oleh Pengawas."
+              : "Sesi Anda dilanjutkan kembali oleh Pengawas."
+          );
+        } else if (payload.type === "message" && payload.text) {
+          setProctorBanner(`Pesan Pengawas: ${payload.text}`);
+        }
+      })
+      .subscribe(async (status) => {
+        if (status === "SUBSCRIBED") {
+          setRealtimeStatus("Live Terhubung");
+          await channel.track({
+            sessionId,
+            name: profile.fullName,
+            meta: `${exam.id} • ${profile.institution}`,
+            examTitle: exam.title,
+            answeredCount: Object.keys(answers).length,
+            totalQuestions: exam.questions.length,
+            integrity,
+            alert: lastAlert,
+            paused: pausedByProctor,
+            cameraActive,
+          });
+        }
+      });
+
+    channelRef.current = channel;
+
+    return () => {
+      channelRef.current = null;
+      supabase.removeChannel(channel);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionId, exam?.id, profile.fullName]);
+
+  // Update presence whenever key states change
+  useEffect(() => {
+    const ch = channelRef.current;
+    if (!ch || !exam) return;
+    ch.track({
+      sessionId,
+      name: profile.fullName,
+      meta: `${exam.id} • ${profile.institution}`,
+      examTitle: exam.title,
+      answeredCount: Object.keys(answers).length,
+      totalQuestions: exam.questions.length,
+      integrity,
+      alert: lastAlert,
+      paused: pausedByProctor,
+      cameraActive,
+    }).catch(() => {});
+  }, [
+    sessionId,
+    exam,
+    profile.fullName,
+    profile.institution,
+    answers,
+    integrity,
+    lastAlert,
+    pausedByProctor,
+    cameraActive,
+  ]);
+
+  // Periodic lightweight webcam snapshot broadcast (every 4s)
+  useEffect(() => {
+    const interval = setInterval(() => {
+      const ch = channelRef.current;
+      const vid = videoRef.current;
+      if (!ch || !vid || !cameraActive || vid.readyState < 2) return;
+      const canvas = document.createElement("canvas");
+      canvas.width = 200;
+      canvas.height = 112;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.drawImage(vid, 0, 0, canvas.width, canvas.height);
+      const dataUrl = canvas.toDataURL("image/jpeg", 0.45);
+      ch.send({
+        type: "broadcast",
+        event: "snapshot",
+        payload: { sessionId, image: dataUrl },
+      }).catch(() => {});
+    }, 4000);
+    return () => clearInterval(interval);
+  }, [cameraActive, sessionId]);
+
+  // Tab switch / visibility anomaly detection
+  useEffect(() => {
+    function handleVisibility() {
+      if (document.hidden) {
+        const msg = "Perpindahan tab / jendela terdeteksi";
+        setIntegrity((v) => Math.max(0, v - 8));
+        setLastAlert(msg);
+        channelRef.current
+          ?.send({
+            type: "broadcast",
+            event: "anomaly",
+            payload: {
+              sessionId,
+              name: profile.fullName,
+              message: msg,
+            },
+          })
+          .catch(() => {});
+      }
+    }
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () =>
+      document.removeEventListener("visibilitychange", handleVisibility);
+  }, [sessionId, profile.fullName]);
+
+  if (!exam || exam.questions.length === 0) {
+    return (
+      <div className="min-h-screen bg-surface flex flex-col items-center justify-center p-6 text-center space-y-4">
+        <h1 className="font-headline-md text-primary font-bold">
+          Ujian tidak ditemukan atau belum memiliki soal
+        </h1>
+        <Link
+          href="/student"
+          className="px-4 py-2 rounded-lg bg-primary text-on-primary text-sm font-bold"
+        >
+          Kembali ke Dasbor
+        </Link>
+      </div>
+    );
+  }
+
+  const question = exam.questions[currentIdx] ?? exam.questions[0];
+  const hh = String(Math.floor(secondsLeft / 3600)).padStart(2, "0");
+  const mm = String(Math.floor((secondsLeft % 3600) / 60)).padStart(2, "0");
+  const ss = String(secondsLeft % 60).padStart(2, "0");
+
+  const selected = answers[question.id] ?? "";
+  const isFlagged = Boolean(flagged[question.id]);
+  const answeredCount = Object.keys(answers).length;
+
+  function selectOption(optionId: string) {
+    setAnswers((prev) => ({ ...prev, [question.id]: optionId }));
+    setLastSaved(
+      new Date().toLocaleTimeString("id-ID", {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      })
+    );
+  }
+
+  async function handleConfirmSubmit() {
+    if (submitting) return;
+    setSubmitting(true);
+    setSubmitError(null);
+
+    try {
+      const res = await fetch("/api/submit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          examId: exam.id,
+          answers,
+          accessCode: exam.accessCode,
+          integrityScore: integrity,
+          lmsWebhook: settings.lmsWebhook,
+          fallbackQuestions: exam.questions,
+          fallbackTitle: exam.title,
+        }),
+      });
+
+      if (res.ok) {
+        const data = (await res.json()) as {
+          attemptId: string;
+          score: number;
+          correctCount: number;
+          totalQuestions: number;
+          sha256: string;
+          studentName: string;
+          submittedAt: string;
+        };
+        recordServerAttempt({
+          id: data.attemptId,
+          examId: exam.id,
+          examTitle: exam.title,
+          studentName: profile.fullName || data.studentName,
+          submittedAt: data.submittedAt,
+          answers,
+          score: data.score,
+          correctCount: data.correctCount,
+          totalQuestions: data.totalQuestions,
+          integrityScore: integrity,
+          sha256: data.sha256,
+          regradeRequested: false,
+        });
+        setSubmitted(true);
+        try {
+          localStorage.removeItem(`arci-draft-${exam.id}`);
+        } catch {
+          // ignore
+        }
+        router.push(`/student/results/${data.attemptId}`);
+        return;
+      }
+
+      if (res.status === 403 || res.status === 409) {
+        const errData = (await res.json()) as { error?: string };
+        setSubmitError(errData.error ?? "Pengumpulan ujian ditolak server.");
+        setSubmitting(false);
+        return;
+      }
+    } catch {
+      // fall through to local store fallback
+    }
+
+    const attempt = submitAttempt(exam.id, profile.fullName, answers);
+    await syncAttemptToSupabase(attempt);
+    setSubmitted(true);
+    try {
+      localStorage.removeItem(`arci-draft-${exam.id}`);
+    } catch {
+      // ignore
+    }
+    router.push(`/student/results/${attempt.id}`);
+  }
+
+  return (
+    <div className="min-h-screen bg-surface text-on-surface select-none flex flex-col">
+      {/* Proctor Pause Lock Overlay */}
+      {pausedByProctor && (
+        <div className="fixed inset-0 z-[60] bg-primary/85 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center text-on-primary space-y-3">
+          <span className="material-symbols-outlined text-[56px] text-secondary-fixed">
+            pause_circle
+          </span>
+          <h2 className="font-headline-lg font-bold">
+            Sesi Ujian Dijeda Sementara
+          </h2>
+          <p className="max-w-md text-sm text-primary-fixed-dim">
+            Pengawas menjeda sesi Anda sementara. Harap menunggu instruksi
+            pengawas sebelum melanjutkan pengerjaan soal.
+          </p>
+        </div>
+      )}
+
+      {/* Sticky Exam Header */}
+      <header className="fixed top-0 w-full z-50 h-16 sm:h-20 bg-surface-container-lowest/95 backdrop-blur-md shadow-[0_1px_8px_rgba(15,32,66,0.06)] px-3 sm:px-6 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+          <Link href="/student" className="flex items-center gap-2 shrink-0">
+            <div className="w-8 h-8 rounded-lg bg-primary-container flex items-center justify-center">
+              <span className="material-symbols-outlined text-secondary-fixed text-[18px]">
+                verified_user
+              </span>
+            </div>
+            <span className="font-headline-sm text-base sm:text-headline-sm text-primary font-bold">
+              ARCI<span className="text-secondary">EXAM</span>
+            </span>
+          </Link>
+          <span className="hidden md:inline-block text-xs font-semibold text-on-surface-variant truncate max-w-xs">
+            {exam.title}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2 sm:gap-4 shrink-0">
+          <div className="hidden md:flex items-center gap-1.5 text-xs text-on-tertiary-container font-semibold">
+            <span className="w-2 h-2 rounded-full bg-on-tertiary-container animate-pulse" />
+            <span>{realtimeStatus}</span>
+          </div>
+          <div className="flex items-center gap-1.5 px-3 py-1.5 bg-surface-container-low rounded-xl">
+            <span className="font-label-timer text-sm sm:text-label-timer text-primary tabular-nums">
+              {hh}:{mm}:{ss}
+            </span>
+            <span className="material-symbols-outlined text-secondary text-[20px]">
+              timer
+            </span>
+          </div>
+          <Link
+            href="/student"
+            className="w-8 h-8 rounded-full bg-primary flex items-center justify-center"
+            title="Dasbor Peserta"
+          >
+            <span className="material-symbols-outlined text-on-primary text-[18px]">
+              person
+            </span>
+          </Link>
+        </div>
+      </header>
+
+      {/* Main Workspace */}
+      <main className="flex-1 pt-20 sm:pt-24 pb-10 px-3 sm:px-6 max-w-7xl w-full mx-auto space-y-4">
+        {proctorBanner && (
+          <div className="p-3.5 rounded-xl bg-error-container text-on-error-container flex items-center justify-between gap-3 text-sm font-semibold shadow-sm">
+            <div className="flex items-center gap-2">
+              <span className="material-symbols-outlined text-[20px]">
+                campaign
+              </span>
+              <span>{proctorBanner}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setProctorBanner(null)}
+              className="text-xs underline shrink-0"
+            >
+              Tutup
+            </button>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* Question Canvas */}
+          <section className="lg:col-span-8 space-y-5">
+            <div className="bg-surface-container-lowest rounded-xl p-4 sm:p-6 shadow-sm space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="px-2.5 py-1 rounded bg-surface-container-high text-primary text-xs font-bold">
+                    {question.section}
+                  </span>
+                  <span className="font-headline-sm text-primary font-bold">
+                    Soal No. {currentIdx + 1} / {exam.questions.length}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFlagged((prev) => ({
+                      ...prev,
+                      [question.id]: !prev[question.id],
+                    }))
+                  }
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                    isFlagged
+                      ? "bg-secondary-container/30 text-on-secondary-container"
+                      : "bg-surface-container text-on-surface"
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[16px]">
+                    {isFlagged ? "bookmark" : "bookmark_border"}
+                  </span>
+                  <span>{isFlagged ? "Ditandai Ragu" : "Tandai Ragu-Ragu"}</span>
+                </button>
+              </div>
+
+              <p className="font-body-lg text-body-lg text-on-surface leading-relaxed">
+                {question.prompt}
+              </p>
+
+              {/* Options / Answer Input */}
+              {question.type === "esai" ? (
+                <div className="pt-2 space-y-2">
+                  <label className="block text-xs font-bold text-primary">
+                    Jawaban Esai Anda
+                  </label>
+                  <textarea
+                    rows={5}
+                    value={selected}
+                    onChange={(e) => selectOption(e.target.value)}
+                    placeholder="Tuliskan jawaban esai Anda dengan jelas..."
+                    className="w-full p-3.5 rounded-xl bg-surface-container-low text-on-surface text-sm focus:outline-none focus:ring-2 focus:ring-secondary"
+                  />
+                </div>
+              ) : question.type === "numerik" ? (
+                <div className="pt-2 space-y-2">
+                  <label className="block text-xs font-bold text-primary">
+                    Jawaban Numerik
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={selected}
+                    onChange={(e) => selectOption(e.target.value)}
+                    placeholder="Masukkan angka jawaban..."
+                    className="w-full px-4 py-3 rounded-xl bg-surface-container-low text-on-surface text-base font-mono focus:outline-none focus:ring-2 focus:ring-secondary"
+                  />
+                </div>
+              ) : (
+                <div className="space-y-2.5 pt-2">
+                  {question.options.map((opt) => {
+                    const isSelected = selected === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => selectOption(opt.id)}
+                        className={`w-full text-left p-4 rounded-xl flex items-start gap-3 transition-all ${
+                          isSelected
+                            ? "bg-surface-container-low border-2 border-secondary shadow-sm"
+                            : "bg-surface-container-lowest border border-outline-variant/40 hover:bg-surface-container-low"
+                        }`}
+                      >
+                        <span
+                          className={`w-7 h-7 rounded-full flex items-center justify-center font-bold text-xs shrink-0 ${
+                            isSelected
+                              ? "bg-primary text-on-primary"
+                              : "bg-surface-container text-primary"
+                          }`}
+                        >
+                          {opt.id}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="font-label-lg text-primary font-semibold">
+                            {opt.title}
+                          </div>
+                          <div className="font-body-md text-on-surface-variant">
+                            {opt.desc}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="pt-2 border-t border-outline-variant/20 text-xs text-on-surface-variant flex flex-wrap justify-between gap-2">
+                <span>
+                  Auto-save: <strong className="text-primary">{autoSaveBadge}</strong> ({lastSaved})
+                </span>
+                <span>ID Sesi: {sessionId}</span>
+              </div>
+            </div>
+
+            {/* Bottom Nav */}
+            <div className="sticky bottom-3 z-30 bg-surface-container-lowest/95 backdrop-blur-md rounded-xl p-3 sm:p-4 shadow-lg flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                disabled={currentIdx <= 0}
+                onClick={() => setCurrentIdx((i) => Math.max(0, i - 1))}
+                className="px-4 py-2 rounded-lg bg-surface-container hover:bg-surface-container-high disabled:opacity-40 text-primary font-label-lg text-xs sm:text-sm"
+              >
+                ← Sebelumnya
+              </button>
+              <button
+                type="button"
+                onClick={() => setSubmitModalOpen(true)}
+                className="px-4 py-2 rounded-lg bg-on-tertiary-container text-on-tertiary font-label-lg text-xs sm:text-sm font-bold"
+              >
+                Kumpulkan Ujian
+              </button>
+              <button
+                type="button"
+                disabled={currentIdx >= exam.questions.length - 1}
+                onClick={() =>
+                  setCurrentIdx((i) =>
+                    Math.min(exam.questions.length - 1, i + 1)
+                  )
+                }
+                className="px-4 py-2 rounded-lg bg-primary hover:bg-primary-container disabled:opacity-40 text-on-primary font-label-lg text-xs sm:text-sm"
+              >
+                Berikutnya →
+              </button>
+            </div>
+          </section>
+
+          {/* Right Panel: Live Webcam + Question Matrix */}
+          <aside className="lg:col-span-4 space-y-5">
+            <div className="bg-surface-container-lowest rounded-xl p-4 shadow-sm space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="font-label-lg text-primary font-bold">
+                  {exam.proctoring ? "AI Proctoring Live" : "Mode Tanpa Kamera"}
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded text-[11px] font-bold ${
+                    integrity >= 85
+                      ? "bg-tertiary-fixed text-on-tertiary-fixed"
+                      : "bg-error-container text-on-error-container"
+                  }`}
+                >
+                  Integritas {integrity}%
+                </span>
+              </div>
+              <div className="aspect-video rounded-lg bg-primary-container overflow-hidden relative flex flex-col items-center justify-center text-on-primary/80">
+                <video
+                  ref={videoRef}
+                  autoPlay
+                  muted
+                  playsInline
+                  className={`w-full h-full object-cover ${
+                    cameraActive ? "block" : "hidden"
+                  }`}
+                />
+                {!cameraActive && (
+                  <>
+                    <span className="material-symbols-outlined text-[36px]">
+                      videocam_off
+                    </span>
+                    <span className="text-xs mt-1 px-2 text-center">
+                      Kamera tidak diizinkan / tidak tersedia (tetap terpantau
+                      tab-lock)
+                    </span>
+                  </>
+                )}
+              </div>
+            </div>
+
+            <div className="bg-surface-container-lowest rounded-xl p-4 shadow-sm space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="font-label-lg text-primary font-bold">
+                  Matriks Soal (1–{exam.questions.length})
+                </span>
+                <span className="text-xs text-on-surface-variant">
+                  {answeredCount}/{exam.questions.length} Terjawab
+                </span>
+              </div>
+              <div className="grid grid-cols-5 gap-1.5">
+                {exam.questions.map((q, idx) => {
+                  const active = idx === currentIdx;
+                  const ans = Boolean(answers[q.id]);
+                  const flg = Boolean(flagged[q.id]);
+                  return (
+                    <button
+                      key={q.id}
+                      type="button"
+                      onClick={() => setCurrentIdx(idx)}
+                      className={`py-2 rounded-lg text-xs font-bold transition-all ${
+                        active
+                          ? "ring-2 ring-secondary bg-secondary text-on-secondary"
+                          : flg
+                          ? "bg-secondary-container/40 text-on-secondary-fixed"
+                          : ans
+                          ? "bg-primary text-on-primary"
+                          : "bg-surface-container-low text-on-surface-variant hover:bg-surface-container"
+                      }`}
+                    >
+                      {idx + 1}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </aside>
+        </div>
+      </main>
+
+      {/* Final Submit Confirmation Modal */}
+      <Dialog
+        open={submitModalOpen}
+        onClose={() => setSubmitModalOpen(false)}
+        className="relative z-50"
+      >
+        <div
+          className="fixed inset-0 bg-primary/60 backdrop-blur-sm"
+          aria-hidden="true"
+        />
+        <div className="fixed inset-0 flex items-center justify-center p-4">
+          <DialogPanel className="w-full max-w-md rounded-xl bg-surface-container-lowest p-6 shadow-2xl space-y-4">
+            <DialogTitle className="font-headline-sm text-primary font-bold">
+              Konfirmasi Pengumpulan Ujian
+            </DialogTitle>
+            <p className="font-body-md text-on-surface-variant">
+              Anda telah menjawab{" "}
+              <strong>
+                {answeredCount} dari {exam.questions.length} soal
+              </strong>
+              . Setelah dikumpulkan, nilai &amp; segel integritas SHA-256 akan dihitung di server.
+            </p>
+            {submitError && (
+              <div className="p-3 rounded-lg bg-error-container text-on-error-container text-xs font-semibold">
+                {submitError}
+              </div>
+            )}
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => setSubmitModalOpen(false)}
+                className="px-4 py-2 rounded-lg bg-surface-container text-primary text-sm font-semibold disabled:opacity-50"
+              >
+                Kembali
+              </button>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={handleConfirmSubmit}
+                className="px-4 py-2 rounded-lg bg-primary text-on-primary text-sm font-bold disabled:opacity-50"
+              >
+                {submitting ? "Mengirim ke Server..." : "Ya, Kumpulkan Sekarang"}
+              </button>
+            </div>
+          </DialogPanel>
+        </div>
+      </Dialog>
+    </div>
+  );
+}

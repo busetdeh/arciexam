@@ -3,16 +3,19 @@
 import { Dialog, DialogPanel } from "@headlessui/react";
 import Link from "next/link";
 import { useState } from "react";
-
-const NAV_LINKS = [
-  { label: "Fitur Utama", href: "#fitur" },
-  { label: "Demo Peran", href: "#demo" },
-  { label: "Paket Harga", href: "#harga" },
-  { label: "Keamanan", href: "#keamanan" },
-];
+import { LanguageSwitcher } from "@/components/LanguageSwitcher";
+import { useT } from "@/store/i18nStore";
 
 export function PortalHeader() {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const { t } = useT();
+
+  const NAV_LINKS = [
+    { label: t.navFeatures, href: "#fitur" },
+    { label: t.navDemo, href: "#demo" },
+    { label: t.navPricing, href: "#harga" },
+    { label: t.navSecurity, href: "#keamanan" },
+  ];
 
   return (
     <header className="fixed top-0 left-0 right-0 z-50 h-16 sm:h-20 bg-surface/90 backdrop-blur-xl shadow-[0_1px_8px_rgba(15,32,66,0.05)]">
@@ -54,6 +57,7 @@ export function PortalHeader() {
         </div>
 
         <div className="flex items-center gap-2 sm:gap-3">
+          <LanguageSwitcher />
           <div className="hidden xl:flex items-center gap-1.5 px-3 py-1 bg-surface-container-low rounded-full">
             <span className="w-2 h-2 rounded-full bg-on-tertiary-container animate-pulse" />
             <span className="font-label-md text-label-md text-on-surface">
@@ -65,14 +69,14 @@ export function PortalHeader() {
             href="/login"
             className="hidden sm:inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-surface-container text-primary hover:bg-surface-container-high font-label-lg text-label-lg transition-colors"
           >
-            <span>Masuk</span>
+            <span>{t.loginBtn}</span>
           </Link>
 
           <Link
             href="/login"
             className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-lg bg-primary hover:bg-primary-container text-on-primary font-label-lg text-label-lg shadow-sm transition-colors"
           >
-            <span>Mulai Sekarang</span>
+            <span>{t.getStartedBtn}</span>
             <span className="material-symbols-outlined text-[18px]">
               arrow_forward
             </span>

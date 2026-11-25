@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { DashboardShell, type NavItem } from "@/components/DashboardShell";
+import { useExamStore } from "@/store/examStore";
 
 const ADMIN_NAV: NavItem[] = [
   { label: "Dasbor Admin", href: "/admin", icon: "dashboard" },
@@ -10,8 +11,8 @@ const ADMIN_NAV: NavItem[] = [
 ];
 
 export default function AdminSettingsPage() {
+  const { settings, updateSettings } = useExamStore();
   const [saved, setSaved] = useState(false);
-  const [apiKey, setApiKey] = useState("arci_live_98a7f62c11d4e890");
 
   return (
     <DashboardShell
@@ -27,8 +28,7 @@ export default function AdminSettingsPage() {
               Pengaturan Sistem, AI Proctoring &amp; Integrasi
             </h1>
             <p className="font-body-md text-on-surface-variant">
-              Konfigurasi AI proctoring, SMTP email, branding institusi, API
-              Keys, serta webhook LMS / Slack sesuai PRD Bagian 3.7.
+              Seluruh perubahan konfigurasi tersimpan dinamis di store aplikasi.
             </p>
           </div>
           {saved && (
@@ -55,7 +55,13 @@ export default function AdminSettingsPage() {
               <label className="block font-label-md text-on-surface-variant mb-1">
                 Sensitivitas Gaze Tracking
               </label>
-              <select className="w-full px-3.5 py-2 rounded-lg bg-surface-container-low">
+              <select
+                value={settings.gazeSensitivity}
+                onChange={(e) =>
+                  updateSettings({ gazeSensitivity: e.target.value })
+                }
+                className="w-full px-3.5 py-2 rounded-lg bg-surface-container-low"
+              >
                 <option>Ketat (3 detik di luar layar)</option>
                 <option>Standar (5 detik di luar layar)</option>
                 <option>Toleran (8 detik di luar layar)</option>
@@ -67,7 +73,10 @@ export default function AdminSettingsPage() {
               </span>
               <input
                 type="checkbox"
-                defaultChecked
+                checked={settings.vadEnabled}
+                onChange={(e) =>
+                  updateSettings({ vadEnabled: e.target.checked })
+                }
                 className="w-4 h-4 accent-secondary"
               />
             </label>
@@ -81,13 +90,17 @@ export default function AdminSettingsPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <input
                 type="text"
-                defaultValue="smtp.institusi.ac.id"
+                value={settings.smtpHost}
+                onChange={(e) => updateSettings({ smtpHost: e.target.value })}
                 placeholder="SMTP Host"
                 className="px-3.5 py-2 rounded-lg bg-surface-container-low"
               />
               <input
                 type="number"
-                defaultValue={587}
+                value={settings.smtpPort}
+                onChange={(e) =>
+                  updateSettings({ smtpPort: Number(e.target.value) })
+                }
                 placeholder="Port"
                 className="px-3.5 py-2 rounded-lg bg-surface-container-low"
               />
@@ -95,7 +108,10 @@ export default function AdminSettingsPage() {
             <input
               type="url"
               placeholder="Slack / Webhook Notifikasi URL"
-              defaultValue="https://hooks.slack.com/services/T000/B000/XXXX"
+              value={settings.slackWebhook}
+              onChange={(e) =>
+                updateSettings({ slackWebhook: e.target.value })
+              }
               className="w-full px-3.5 py-2 rounded-lg bg-surface-container-low"
             />
           </section>
@@ -112,7 +128,10 @@ export default function AdminSettingsPage() {
                 </label>
                 <input
                   type="color"
-                  defaultValue="#000922"
+                  value={settings.primaryColor}
+                  onChange={(e) =>
+                    updateSettings({ primaryColor: e.target.value })
+                  }
                   className="w-full h-10 rounded-lg cursor-pointer"
                 />
               </div>
@@ -122,7 +141,10 @@ export default function AdminSettingsPage() {
                 </label>
                 <input
                   type="color"
-                  defaultValue="#006591"
+                  value={settings.secondaryColor}
+                  onChange={(e) =>
+                    updateSettings({ secondaryColor: e.target.value })
+                  }
                   className="w-full h-10 rounded-lg cursor-pointer"
                 />
               </div>
@@ -138,15 +160,17 @@ export default function AdminSettingsPage() {
               <input
                 readOnly
                 type="text"
-                value={apiKey}
+                value={settings.apiKey}
                 className="flex-1 px-3.5 py-2 rounded-lg bg-surface-container-low font-mono text-xs"
               />
               <button
                 type="button"
                 onClick={() =>
-                  setApiKey(
-                    `arci_live_${Math.random().toString(36).slice(2, 14)}`
-                  )
+                  updateSettings({
+                    apiKey: `arci_live_${Math.random()
+                      .toString(36)
+                      .slice(2, 14)}`,
+                  })
                 }
                 className="px-3 py-2 rounded-lg bg-surface-container hover:bg-surface-container-high text-xs font-bold"
               >
@@ -155,7 +179,8 @@ export default function AdminSettingsPage() {
             </div>
             <input
               type="url"
-              defaultValue="https://lms.sekolah.sch.id/api/arci-webhook"
+              value={settings.lmsWebhook}
+              onChange={(e) => updateSettings({ lmsWebhook: e.target.value })}
               placeholder="LMS Exam Results Webhook URL"
               className="w-full px-3.5 py-2 rounded-lg bg-surface-container-low text-sm"
             />

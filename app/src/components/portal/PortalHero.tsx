@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { useT } from "@/store/i18nStore";
 
 const SAMPLE_OPTIONS = [
   { id: "A", label: "A. DNA Polimerase III" },
@@ -31,6 +32,7 @@ const GAZE_BARS = [
 
 export function PortalHero() {
   const [selectedOption, setSelectedOption] = useState("B");
+  const { t } = useT();
 
   return (
     <section className="pt-24 sm:pt-28 pb-12 sm:pb-16">
@@ -39,18 +41,16 @@ export function PortalHero() {
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-surface-container-low border border-outline-variant/40 mb-5">
             <span className="w-2 h-2 rounded-full bg-on-tertiary-container animate-pulse" />
             <span className="font-label-md text-label-md text-primary font-semibold">
-              Platform Ujian Resmi SMP, SMU/SMK &amp; Perguruan Tinggi
+              {t.heroBadge}
             </span>
           </div>
 
           <h1 className="font-display-lg text-display-lg-mobile sm:text-display-lg text-primary font-bold tracking-tight mb-4">
-            Platform Asesmen Digital &amp; Pengawasan Ujian Berbasis AI
+            {t.heroTitle}
           </h1>
 
           <p className="font-body-lg text-body-lg text-on-surface-variant mb-8">
-            Bangun bank soal, selenggarakan ujian berisiko tinggi secara aman,
-            dan analisis metrik kognitif waktu-nyata dalam satu portal terpadu
-            berstandar WCAG 2.1 AA.
+            {t.heroSubtitle}
           </p>
 
           <div className="flex flex-wrap justify-center items-center gap-3 sm:gap-4">

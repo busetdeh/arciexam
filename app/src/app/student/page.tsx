@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { DashboardShell, type NavItem } from "@/components/DashboardShell";
+import { useAuthUser } from "@/hooks/useAuthUser";
+import { useExamStore } from "@/store/examStore";
 
 const STUDENT_NAV: NavItem[] = [
   { label: "Dasbor Peserta", href: "/student", icon: "dashboard" },
@@ -11,90 +13,135 @@ const STUDENT_NAV: NavItem[] = [
 ];
 
 export default function StudentDashboardPage() {
-  const [profileSaved, setProfileSaved] = useState(false);
+  const { exams, attempts } = useExamStore();
+  const { profile, supabase } = useAuthUser(
+    "M. Rayhan Al-Farisi",
+    "NISN: 0084521099 • SMP/SMU/PT"
+  );
+
+  const [fullName, setFullName] = useState(profile.fullName);
+  const [newPassword, setNewPassword] = useState("");
+  const [profileMsg, setProfileMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setFullName(profile.fullName);
+  }, [profile.fullName]);
+
+  const publishedExams = exams.filter((e) => e.status === "Published");
+  const primaryExam = publishedExams[0] ?? exams[0];
+
+  async function handleSaveProfile(e: React.FormEvent) {
+    e.preventDefault();
+    setProfileMsg(null);
+    if (!profile.isDemo) {
+      const payload: { data: { full_name: string }; password?: string } = {
+        data: { full_name: fullName },
+      };
+      if (newPassword.trim().length >= 6) {
+        payload.password = newPassword.trim();
+      }
+      const { error } = await supabase.auth.updateUser(payload);
+      if (error) {
+        setProfileMsg(error.message);
+        return;
+      }
+    }
+    setNewPassword("");
+    setProfileMsg("Profil berhasil diperbarui.");
+    setTimeout(() => setProfileMsg(null), 3000);
+  }
 
   return (
     <DashboardShell
       roleLabel="Portal Siswa / Mahasiswa"
       userName="M. Rayhan Al-Farisi"
-      userMeta="NISN: 0084521099 • XII IPA / S1"
+      userMeta="NISN: 0084521099 • SMP/SMU/PT"
       navItems={STUDENT_NAV}
+      loginHref="/login"
     >
       <div className="space-y-6">
-        {/* Welcome & Check-in Hero */}
-        <div className="rounded-xl bg-primary-container text-on-primary p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6 shadow-md">
-          <div className="space-y-2 max-w-xl">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 text-tertiary-fixed text-xs font-semibold">
-              <span className="w-2 h-2 rounded-full bg-tertiary-fixed animate-pulse" />
-              Sesi Ujian Siap Dimulai
-            </span>
-            <h1 className="font-headline-lg text-headline-lg-mobile sm:text-headline-lg font-bold">
-              CS301 / MAT-12: Algoritma &amp; Pemodelan Graf
-            </h1>
-            <p className="font-body-md text-primary-fixed-dim">
-              Durasi 90 menit • 50 Butir Soal • Pengawasan AI Proctoring Tingkat
-              IV aktif. Pastikan kamera dan mikrofon terhubung sebelum check-in.
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-headline-sm text-primary font-bold">
+              Selamat datang, {profile.fullName}
+            </h2>
+            <p className="text-xs text-on-surface-variant">
+              {profile.institution}
             </p>
           </div>
-          <div className="flex flex-col sm:flex-row gap-3 shrink-0">
-            <Link
-              href="/student/exam"
-              className="px-5 py-3 rounded-lg bg-secondary hover:bg-secondary-container text-on-secondary font-label-lg font-bold text-center shadow-sm transition-colors"
-            >
-              Check-in &amp; Mulai Ujian →
-            </Link>
-          </div>
+          <span className="px-2.5 py-1 rounded-full bg-surface-container-low text-xs font-semibold text-secondary">
+            {profile.isDemo ? "Mode Demo" : "Terverifikasi Supabase"}
+          </span>
         </div>
+
+        {/* Welcome & Check-in Hero */}
+        {primaryExam && (
+          <div className="rounded-xl bg-primary-container text-on-primary p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6 shadow-md">
+            <div className="space-y-2 max-w-xl">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 text-tertiary-fixed text-xs font-semibold">
+                <span className="w-2 h-2 rounded-full bg-tertiary-fixed animate-pulse" />
+                {primaryExam.scheduleLabel}
+              </span>
+              <h1 className="font-headline-lg text-headline-lg-mobile sm:text-headline-lg font-bold">
+                {primaryExam.title}
+              </h1>
+              <p className="font-body-md text-primary-fixed-dim">
+                Durasi {primaryExam.durationMinutes} menit •{" "}
+                {primaryExam.questions.length} Butir Soal • Kode:{" "}
+                <strong className="text-on-primary">
+                  {primaryExam.accessCode}
+                </strong>
+              </p>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-3 shrink-0">
+              <Link
+                href={`/student/exam/${primaryExam.id}`}
+                className="px-5 py-3 rounded-lg bg-secondary hover:bg-secondary-container text-on-secondary font-label-lg font-bold text-center shadow-sm transition-colors"
+              >
+                Check-in &amp; Mulai Ujian →
+              </Link>
+            </div>
+          </div>
+        )}
 
         {/* Upcoming & Past Exams */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <section className="lg:col-span-7 bg-surface-container-lowest rounded-xl p-6 shadow-sm border border-outline-variant/20 space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="font-headline-sm text-headline-sm text-primary font-bold">
-                Jadwal Ujian Mendatang
+                Daftar Ujian Tersedia
               </h2>
               <span className="text-xs font-semibold text-secondary">
-                2 Terjadwal
+                {publishedExams.length} Aktif
               </span>
             </div>
 
             <div className="space-y-3">
-              <div className="p-4 rounded-xl bg-surface-container-low flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <span className="px-2 py-0.5 rounded bg-secondary-fixed text-on-secondary-fixed text-[11px] font-bold">
-                    HARI INI • 09:00 WIB
-                  </span>
-                  <h3 className="font-label-lg text-primary font-bold mt-1">
-                    Algoritma &amp; Struktur Data / Informatika XII
-                  </h3>
-                  <p className="font-body-sm text-on-surface-variant">
-                    50 Soal • 90 Menit • Safe Exam + AI Proctoring
-                  </p>
-                </div>
-                <Link
-                  href="/student/exam"
-                  className="px-4 py-2 rounded-lg bg-primary text-on-primary text-xs font-bold text-center shrink-0"
+              {publishedExams.map((exam) => (
+                <div
+                  key={exam.id}
+                  className="p-4 rounded-xl bg-surface-container-low flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                 >
-                  Masuk Ruang
-                </Link>
-              </div>
-
-              <div className="p-4 rounded-xl bg-surface-container-low flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <span className="px-2 py-0.5 rounded bg-surface-container-high text-on-surface-variant text-[11px] font-bold">
-                    BESOK • 13:30 WIB
-                  </span>
-                  <h3 className="font-label-lg text-primary font-bold mt-1">
-                    Matematika Peminatan / Kalkulus Terapan
-                  </h3>
-                  <p className="font-body-sm text-on-surface-variant">
-                    40 Soal • 120 Menit • Kalkulator Ilmiah Bawaan
-                  </p>
+                  <div>
+                    <span className="px-2 py-0.5 rounded bg-secondary-fixed text-on-secondary-fixed text-[11px] font-bold">
+                      {exam.scheduleLabel}
+                    </span>
+                    <h3 className="font-label-lg text-primary font-bold mt-1">
+                      {exam.title}
+                    </h3>
+                    <p className="font-body-sm text-on-surface-variant">
+                      {exam.questions.length} Soal • {exam.durationMinutes}{" "}
+                      Menit • {exam.level}
+                    </p>
+                  </div>
+                  <Link
+                    href={`/student/exam/${exam.id}`}
+                    className="px-4 py-2 rounded-lg bg-primary text-on-primary text-xs font-bold text-center shrink-0"
+                  >
+                    Masuk Ruang
+                  </Link>
                 </div>
-                <span className="px-3 py-1.5 rounded-lg bg-surface-container text-on-surface-variant text-xs font-semibold text-center shrink-0">
-                  Belum Dibuka
-                </span>
-              </div>
+              ))}
             </div>
           </section>
 
@@ -108,48 +155,41 @@ export default function StudentDashboardPage() {
                 href="/student/results"
                 className="text-xs font-semibold text-secondary hover:underline"
               >
-                Lihat Semua
+                Terbaru
               </Link>
             </div>
 
             <div className="space-y-3">
-              <div className="p-4 rounded-xl bg-surface-container-low flex items-center justify-between gap-3">
-                <div>
-                  <h3 className="font-label-lg text-primary font-bold">
-                    Fisika Kuantum / Dasar
-                  </h3>
-                  <p className="font-body-sm text-on-surface-variant">
-                    Skor: <strong className="text-on-tertiary-container">91 / 100</strong> • Integritas 99%
-                  </p>
-                </div>
-                <Link
-                  href="/student/results"
-                  className="px-3 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-primary text-xs font-semibold"
+              {attempts.map((att) => (
+                <div
+                  key={att.id}
+                  className="p-4 rounded-xl bg-surface-container-low flex items-center justify-between gap-3"
                 >
-                  Sertifikat
-                </Link>
-              </div>
-              <div className="p-4 rounded-xl bg-surface-container-low flex items-center justify-between gap-3">
-                <div>
-                  <h3 className="font-label-lg text-primary font-bold">
-                    Bahasa Inggris Akademik
-                  </h3>
-                  <p className="font-body-sm text-on-surface-variant">
-                    Skor: <strong className="text-on-tertiary-container">88 / 100</strong> • Integritas 100%
-                  </p>
+                  <div className="min-w-0">
+                    <h3 className="font-label-lg text-primary font-bold truncate">
+                      {att.examTitle}
+                    </h3>
+                    <p className="font-body-sm text-on-surface-variant">
+                      Skor:{" "}
+                      <strong className="text-on-tertiary-container">
+                        {att.score} / 100
+                      </strong>{" "}
+                      • {att.submittedAt}
+                    </p>
+                  </div>
+                  <Link
+                    href={`/student/results/${att.id}`}
+                    className="px-3 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-primary text-xs font-semibold shrink-0"
+                  >
+                    Detail
+                  </Link>
                 </div>
-                <Link
-                  href="/student/results"
-                  className="px-3 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-primary text-xs font-semibold"
-                >
-                  Sertifikat
-                </Link>
-              </div>
+              ))}
             </div>
           </section>
         </div>
 
-        {/* Profile & Password Section (PRD 3.3) */}
+        {/* Profile & Password Section */}
         <section className="bg-surface-container-lowest rounded-xl p-6 shadow-sm border border-outline-variant/20">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
             <div>
@@ -157,23 +197,21 @@ export default function StudentDashboardPage() {
                 Profil Peserta &amp; Keamanan Akun
               </h2>
               <p className="font-body-sm text-on-surface-variant">
-                Perbarui informasi identitas dan kata sandi akun ujian Anda.
+                {profile.isDemo
+                  ? "Mode Demo — login lewat /login untuk sinkronisasi ke Supabase Auth."
+                  : `Terhubung ke Supabase Auth (${profile.email})`}
               </p>
             </div>
-            {profileSaved && (
+            {profileMsg && (
               <span className="px-3 py-1 rounded-full bg-tertiary-fixed text-on-tertiary-fixed text-xs font-bold">
-                Perubahan tersimpan
+                {profileMsg}
               </span>
             )}
           </div>
 
           <form
             className="grid grid-cols-1 sm:grid-cols-3 gap-4"
-            onSubmit={(e) => {
-              e.preventDefault();
-              setProfileSaved(true);
-              setTimeout(() => setProfileSaved(false), 2500);
-            }}
+            onSubmit={handleSaveProfile}
           >
             <div>
               <label className="block font-label-md text-on-surface-variant mb-1">
@@ -181,18 +219,20 @@ export default function StudentDashboardPage() {
               </label>
               <input
                 type="text"
-                defaultValue="M. Rayhan Al-Farisi"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
                 className="w-full px-3.5 py-2 rounded-lg bg-surface-container-low focus:outline-none focus:ring-2 focus:ring-secondary"
               />
             </div>
             <div>
               <label className="block font-label-md text-on-surface-variant mb-1">
-                Email Institusi
+                Email Terdaftar
               </label>
               <input
+                readOnly
                 type="email"
-                defaultValue="rayhan@siswa.sch.id"
-                className="w-full px-3.5 py-2 rounded-lg bg-surface-container-low focus:outline-none focus:ring-2 focus:ring-secondary"
+                value={profile.email}
+                className="w-full px-3.5 py-2 rounded-lg bg-surface-container-low/70 text-on-surface-variant"
               />
             </div>
             <div>
@@ -201,7 +241,9 @@ export default function StudentDashboardPage() {
               </label>
               <input
                 type="password"
-                placeholder="••••••••"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Minimal 6 karakter"
                 className="w-full px-3.5 py-2 rounded-lg bg-surface-container-low focus:outline-none focus:ring-2 focus:ring-secondary"
               />
             </div>

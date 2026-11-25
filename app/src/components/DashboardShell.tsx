@@ -2,8 +2,11 @@
 
 import { Dialog, DialogPanel } from "@headlessui/react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
+import { LanguageSwitcher } from "@/components/LanguageSwitcher";
+import { useAuthUser } from "@/hooks/useAuthUser";
+import { useT } from "@/store/i18nStore";
 
 export interface NavItem {
   label: string;
@@ -16,6 +19,7 @@ interface DashboardShellProps {
   userName: string;
   userMeta: string;
   navItems: NavItem[];
+  loginHref?: string;
   children: ReactNode;
 }
 
@@ -24,10 +28,19 @@ export function DashboardShell({
   userName,
   userMeta,
   navItems,
+  loginHref = "/staff/login",
   children,
 }: DashboardShellProps) {
   const pathname = usePathname();
+  const router = useRouter();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const { profile, signOut } = useAuthUser(userName, userMeta);
+  const { t } = useT();
+
+  async function handleLogout() {
+    await signOut();
+    router.push(loginHref);
+  }
 
   const sidebarContent = (
     <div className="flex flex-col justify-between h-full">
@@ -52,7 +65,12 @@ export function DashboardShell({
 
         <nav className="flex flex-col gap-1 p-3">
           {navItems.map((item) => {
-            const active = pathname === item.href;
+            const active =
+              pathname === item.href ||
+              (item.href !== "/student" &&
+                item.href !== "/instructor" &&
+                item.href !== "/admin" &&
+                pathname.startsWith(item.href));
             return (
               <Link
                 key={item.href}
@@ -76,11 +94,22 @@ export function DashboardShell({
 
       <div className="p-3 border-t border-outline-variant/25 space-y-2">
         <div className="p-3 rounded-lg bg-surface-container-lowest border border-outline-variant/20">
-          <div className="font-label-lg text-xs text-primary font-bold truncate">
-            {userName}
+          <div className="flex items-center justify-between gap-1">
+            <div className="font-label-lg text-xs text-primary font-bold truncate">
+              {profile.fullName}
+            </div>
+            <span
+              className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${
+                profile.isDemo
+                  ? "bg-surface-container text-on-surface-variant"
+                  : "bg-tertiary-fixed text-on-tertiary-fixed"
+              }`}
+            >
+              {profile.isDemo ? "Demo" : "Auth"}
+            </span>
           </div>
-          <div className="font-body-sm text-[11px] text-on-surface-variant truncate">
-            {userMeta}
+          <div className="font-body-sm text-[11px] text-on-surface-variant truncate mt-0.5">
+            {profile.isDemo ? userMeta : profile.email}
           </div>
         </div>
         <div className="flex gap-1.5">
@@ -90,12 +119,13 @@ export function DashboardShell({
           >
             Portal
           </Link>
-          <Link
-            href="/login"
+          <button
+            type="button"
+            onClick={handleLogout}
             className="flex-1 py-2 px-2.5 rounded-lg bg-error-container/70 hover:bg-error-container text-on-error-container text-xs font-semibold text-center transition-colors"
           >
             Keluar
-          </Link>
+          </button>
         </div>
       </div>
     </div>
@@ -114,7 +144,10 @@ export function DashboardShell({
         onClose={() => setMobileNavOpen(false)}
         className="relative z-50 lg:hidden"
       >
-        <div className="fixed inset-0 bg-primary/50 backdrop-blur-sm" aria-hidden="true" />
+        <div
+          className="fixed inset-0 bg-primary/50 backdrop-blur-sm"
+          aria-hidden="true"
+        />
         <div className="fixed inset-y-0 left-0 w-72 bg-surface-container-low shadow-2xl">
           <DialogPanel className="h-full">{sidebarContent}</DialogPanel>
         </div>
@@ -138,15 +171,18 @@ export function DashboardShell({
           </div>
 
           <div className="flex items-center gap-3">
+            <LanguageSwitcher />
             <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container-low text-xs text-on-surface">
               <span className="w-2 h-2 rounded-full bg-on-tertiary-container animate-pulse" />
-              <span>Sistem Normal • TLS 1.3</span>
+              <span>
+                {profile.isDemo ? "Mode Demo" : "Sesi Supabase Aktif"}
+              </span>
             </div>
             <Link
-              href="/login"
+              href={loginHref}
               className="px-3 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-primary text-xs font-semibold transition-colors"
             >
-              Ganti Peran
+              {t.switchAccount}
             </Link>
           </div>
         </header>

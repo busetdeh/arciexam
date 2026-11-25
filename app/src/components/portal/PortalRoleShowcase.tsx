@@ -32,8 +32,8 @@ const ROLES: RoleData[] = [
       "Pemetaan tingkat kesulitan rinci sesuai kurikulum SMP, SMU/SMK, dan Perguruan Tinggi",
       "Pengacakan bank soal instan dengan variabel berparameter",
     ],
-    primaryCta: { label: "Buka Dashboard Instruktur", href: "/login" },
-    secondaryCta: { label: "Coba Exam Builder", href: "/login" },
+    primaryCta: { label: "Buka Dashboard Instruktur", href: "/staff/login" },
+    secondaryCta: { label: "Coba Exam Builder", href: "/staff/login" },
   },
   {
     key: "student",
@@ -65,7 +65,7 @@ const ROLES: RoleData[] = [
       "Jeda sesi jarak jauh, pengiriman peringatan, dan penghentian seketika",
       "Garis waktu video terindeks dengan stempel waktu insiden tersinkronisasi",
     ],
-    primaryCta: { label: "Jelajahi Konsol Pengawas", href: "/login" },
+    primaryCta: { label: "Jelajahi Konsol Pengawas", href: "/staff/login" },
   },
   {
     key: "admin",
@@ -81,7 +81,7 @@ const ROLES: RoleData[] = [
       "Pembersihan data biometrik otomatis sesuai jadwal retensi privasi",
       "Kontrol akses berbasis peran (RBAC) dengan pemisahan unit/fakultas",
     ],
-    primaryCta: { label: "Buka Dashboard Administrator", href: "/login" },
+    primaryCta: { label: "Buka Dashboard Administrator", href: "/staff/login" },
   },
 ];
 
