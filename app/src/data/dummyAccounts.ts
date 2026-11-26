@@ -24,6 +24,17 @@ export const DUMMY_ACCOUNTS: DummyAccount[] = [
     route: "/student",
   },
   {
+    id: "pelajar-smp-cilegon-9",
+    name: "Kevin Ramadhan",
+    email: "kevin.ramadhan@smpn1cilegon.sch.id",
+    password: "Password123!",
+    role: "mahasiswa",
+    roleLabel: "Siswa / Mahasiswa",
+    unit: "SMPN 1 Cilegon (IX-B)",
+    identifier: "NISN: 0098765499",
+    route: "/student",
+  },
+  {
     id: "pelajar-sma",
     name: "M. Rayhan Al-Farisi",
     email: "rayhan@siswa.sch.id",
@@ -70,6 +81,17 @@ export const DUMMY_ACCOUNTS: DummyAccount[] = [
 
   // Guru / Dosen
   {
+    id: "guru-smp-cilegon",
+    name: "Dra. Hj. Nurjanah, M.Pd.",
+    email: "nurjanah@smpn1cilegon.sch.id",
+    password: "Password123!",
+    role: "dosen",
+    roleLabel: "Guru / Dosen",
+    unit: "SMPN 1 Cilegon",
+    identifier: "NUPTK: 197405122002",
+    route: "/instructor",
+  },
+  {
     id: "guru-sma",
     name: "Agus Salim, S.Pd.",
     email: "agus.salim@sman1.sch.id",
@@ -93,6 +115,17 @@ export const DUMMY_ACCOUNTS: DummyAccount[] = [
   },
 
   // Pengawas (Proctor)
+  {
+    id: "pengawas-cilegon",
+    name: "Hendra Wijaya, S.Kom.",
+    email: "hendra.proctor@smpn1cilegon.sch.id",
+    password: "Password123!",
+    role: "proctor",
+    roleLabel: "Pengawas",
+    unit: "SMPN 1 Cilegon",
+    identifier: "Proctor ID: PRC-8842",
+    route: "/proctor",
+  },
   {
     id: "proctor-cilegon",
     name: "Hendra Wijaya, S.Kom.",
@@ -128,6 +161,17 @@ export const DUMMY_ACCOUNTS: DummyAccount[] = [
   },
 
   // Admin Institusi
+  {
+    id: "admin-pusat",
+    name: "Budi Santoso, M.T.",
+    email: "admin@arci.id",
+    password: "Password123!",
+    role: "admin",
+    roleLabel: "Admin Institusi",
+    unit: "Superadmin SMP/SMU/SMK & PT",
+    identifier: "Admin ID: ADM-001",
+    route: "/admin",
+  },
   {
     id: "admin-1",
     name: "Budi Santoso, M.T.",

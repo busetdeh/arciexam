@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
+import { MultiAccountSwitcher } from "@/components/MultiAccountSwitcher";
 import { useAuthUser } from "@/hooks/useAuthUser";
 import { useT } from "@/store/i18nStore";
 
@@ -197,20 +198,9 @@ export function DashboardShell({
             </span>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
             <LanguageSwitcher />
-            <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container-low text-xs text-on-surface">
-              <span className="w-2 h-2 rounded-full bg-on-tertiary-container animate-pulse" />
-              <span>
-                {profile.isDemo ? "Mode Demo" : "Sesi Supabase Aktif"}
-              </span>
-            </div>
-            <Link
-              href={loginHref}
-              className="px-3 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-primary text-xs font-semibold transition-colors"
-            >
-              {t.switchAccount}
-            </Link>
+            <MultiAccountSwitcher loginHref={loginHref} />
           </div>
         </header>
 

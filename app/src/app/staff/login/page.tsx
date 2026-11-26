@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { DUMMY_ACCOUNTS } from "@/data/dummyAccounts";
 import { clearActiveDemoAccount, setActiveDemoAccount } from "@/hooks/useAuthUser";
+import { addOrUpdateSession, type UserSession } from "@/lib/multiSession";
 import { createClient } from "@/lib/supabase/client";
 import type { ManagedUser } from "@/store/examStore";
 
@@ -123,7 +124,7 @@ function StaffLoginContent() {
     if (data?.user) {
       const { data: profile } = await supabase
         .from("profiles")
-        .select("role, status, institution, full_name")
+        .select("role, status, institution, full_name, can_manage_students")
         .eq("id", data.user.id)
         .maybeSingle();
 
@@ -150,9 +151,30 @@ function StaffLoginContent() {
       const userRole = (profile?.role ?? data.user?.user_metadata?.role) as
         | StaffRole
         | undefined;
-      router.push(
-        (userRole && STAFF_ROLES[userRole]?.route) ?? currentRole.route
-      );
+      const targetRoute =
+        (userRole && STAFF_ROLES[userRole]?.route) ?? currentRole.route;
+
+      const authSession: UserSession = {
+        id: `sess-${data.user.id}`,
+        userId: data.user.id,
+        email: data.user.email ?? trimmedEmail,
+        fullName: profile?.full_name || trimmedEmail.split("@")[0],
+        role: userRole || "dosen",
+        roleLabel: (userRole && STAFF_ROLES[userRole]?.label) ?? "Staf / Pengajar",
+        institution: profile?.institution || "Institusi",
+        canManageStudents: userRole === "admin" || Boolean(profile?.can_manage_students),
+        isSuperadmin: Boolean(
+          data.user?.app_metadata?.is_superadmin ||
+          data.user?.email?.toLowerCase() === "guntur@arciexam.com" ||
+          profile?.institution?.toLowerCase().includes("superadmin")
+        ),
+        isDemo: false,
+        route: targetRoute,
+        lastActive: Date.now(),
+      };
+      addOrUpdateSession(authSession);
+
+      router.push(targetRoute);
       return;
     }
 

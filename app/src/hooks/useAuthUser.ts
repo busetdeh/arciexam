@@ -3,6 +3,16 @@
 import type { User } from "@supabase/supabase-js";
 import { useEffect, useState } from "react";
 import type { DummyAccount } from "@/data/dummyAccounts";
+import {
+  addOrUpdateSession,
+  clearTabSession,
+  createSessionFromDummy,
+  getActiveSessionForTab,
+  getAllSessions,
+  removeSession,
+  setTabSessionId,
+  type UserSession,
+} from "@/lib/multiSession";
 import { createClient } from "@/lib/supabase/client";
 
 export interface AuthProfile {
@@ -14,12 +24,16 @@ export interface AuthProfile {
   canManageStudents: boolean;
   isSuperadmin: boolean;
   isDemo: boolean;
+  sessionId?: string;
+  route?: string;
 }
 
 const DEMO_STORAGE_KEY = "arci-active-demo-account";
 
 export function setActiveDemoAccount(account: DummyAccount) {
   if (typeof window !== "undefined") {
+    const sess = createSessionFromDummy(account);
+    addOrUpdateSession(sess);
     localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(account));
   }
 }
@@ -27,6 +41,7 @@ export function setActiveDemoAccount(account: DummyAccount) {
 export function clearActiveDemoAccount() {
   if (typeof window !== "undefined") {
     localStorage.removeItem(DEMO_STORAGE_KEY);
+    clearTabSession();
   }
 }
 
@@ -40,17 +55,30 @@ export function useAuthUser(fallbackName: string, fallbackMeta: string) {
     can_manage_students: boolean;
   } | null>(null);
   const [demoAccount, setDemoAccount] = useState<DummyAccount | null>(null);
+  const [activeSession, setActiveSession] = useState<UserSession | null>(null);
+  const [allSessions, setAllSessions] = useState<UserSession[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(DEMO_STORAGE_KEY);
-      if (saved) {
-        setDemoAccount(JSON.parse(saved) as DummyAccount);
+    function syncSessions() {
+      const sess = getActiveSessionForTab();
+      setActiveSession(sess);
+      setAllSessions(getAllSessions());
+
+      try {
+        const saved = localStorage.getItem(DEMO_STORAGE_KEY);
+        if (saved) {
+          setDemoAccount(JSON.parse(saved) as DummyAccount);
+        }
+      } catch {
+        // ignore
       }
-    } catch {
-      // ignore invalid JSON
     }
+
+    syncSessions();
+
+    window.addEventListener("storage", syncSessions);
+    return () => window.removeEventListener("storage", syncSessions);
   }, []);
 
   useEffect(() => {
@@ -101,7 +129,20 @@ export function useAuthUser(fallbackName: string, fallbackMeta: string) {
       dbProfile?.institution?.toLowerCase().includes("superadmin")
   );
 
-  const profile: AuthProfile = user
+  const profile: AuthProfile = activeSession
+    ? {
+        id: activeSession.userId,
+        email: activeSession.email,
+        fullName: activeSession.fullName,
+        role: activeSession.role,
+        institution: activeSession.institution,
+        canManageStudents: Boolean(activeSession.canManageStudents),
+        isSuperadmin: Boolean(activeSession.isSuperadmin),
+        isDemo: activeSession.isDemo,
+        sessionId: activeSession.id,
+        route: activeSession.route,
+      }
+    : user
     ? {
         id: user.id,
         email: user.email ?? "",
@@ -114,6 +155,15 @@ export function useAuthUser(fallbackName: string, fallbackMeta: string) {
         canManageStudents: Boolean(dbProfile?.can_manage_students),
         isSuperadmin,
         isDemo: false,
+        sessionId: `sess-${user.id}`,
+        route:
+          dbProfile?.role === "admin"
+            ? "/admin"
+            : dbProfile?.role === "dosen"
+            ? "/instructor"
+            : dbProfile?.role === "proctor"
+            ? "/proctor"
+            : "/student",
       }
     : demoAccount
     ? {
@@ -128,6 +178,8 @@ export function useAuthUser(fallbackName: string, fallbackMeta: string) {
           demoAccount.role === "admin" &&
           demoAccount.unit.toLowerCase().includes("superadmin"),
         isDemo: true,
+        sessionId: `sess-${demoAccount.id}`,
+        route: demoAccount.route,
       }
     : {
         id: "unauthenticated",
@@ -140,13 +192,54 @@ export function useAuthUser(fallbackName: string, fallbackMeta: string) {
         isDemo: true,
       };
 
-  async function signOut() {
-    clearActiveDemoAccount();
-    setDemoAccount(null);
-    setDbProfile(null);
-    await supabase.auth.signOut();
-    setUser(null);
+  function switchSession(sessionId: string, openInNewTab: boolean = false) {
+    const target = allSessions.find((s) => s.id === sessionId);
+    if (!target) return;
+    if (openInNewTab) {
+      window.open(`${target.route}?session=${target.id}`, "_blank");
+    } else {
+      setTabSessionId(target.id);
+      setActiveSession(target);
+      window.location.href = `${target.route}?session=${target.id}`;
+    }
   }
 
-  return { user, profile, loading, signOut, supabase };
+  function launchNewSession(account: DummyAccount, openInNewTab: boolean = true) {
+    const sess = createSessionFromDummy(account);
+    addOrUpdateSession(sess);
+    if (openInNewTab) {
+      window.open(`${sess.route}?session=${sess.id}`, "_blank");
+    } else {
+      setTabSessionId(sess.id);
+      setActiveSession(sess);
+      window.location.href = `${sess.route}?session=${sess.id}`;
+    }
+  }
+
+  async function signOut(everywhere: boolean = false) {
+    if (activeSession) {
+      removeSession(activeSession.id);
+    }
+    clearTabSession();
+    clearActiveDemoAccount();
+    setActiveSession(null);
+    setDemoAccount(null);
+    setDbProfile(null);
+    if (everywhere) {
+      await supabase.auth.signOut();
+      setUser(null);
+    }
+  }
+
+  return {
+    user,
+    profile,
+    loading,
+    signOut,
+    supabase,
+    sessions: allSessions,
+    activeSession,
+    switchSession,
+    launchNewSession,
+  };
 }

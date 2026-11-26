@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  extractAllGradeLevels,
   extractGradeLevel,
   extractSubClass,
   matchExamToStudent,
@@ -7,6 +8,14 @@ import {
 import type { ExamItem } from "@/store/examStore";
 
 describe("Grade & Class filtering for students", () => {
+  it("extracts all grade levels correctly from multi-grade strings", () => {
+    expect(extractAllGradeLevels("SMP Kelas VII, VIII & IX")).toEqual([7, 8, 9]);
+    expect(extractAllGradeLevels("SMP Kelas IX")).toEqual([9]);
+    expect(extractAllGradeLevels("Kelas VII (7)")).toEqual([7]);
+    expect(extractAllGradeLevels("Semua Tingkat SMP (VII - IX)")).toEqual([7, 8, 9]);
+    expect(extractAllGradeLevels("Algoritma & Struktur Data / Informatika XII")).toEqual([12]);
+  });
+
   it("extracts grade level correctly from Roman and Arabic notations", () => {
     expect(extractGradeLevel("Kelas VII (7)")).toBe(7);
     expect(extractGradeLevel("Kelas 7")).toBe(7);
@@ -82,5 +91,44 @@ describe("Grade & Class filtering for students", () => {
   it("blocks students from other schools regardless of class", () => {
     expect(matchExamToStudent(baseExam, "SMPN 5 Bandung (VII-A)")).toBe(false);
     expect(matchExamToStudent(baseExam, "SMAN 1 Jakarta (XII IPA)")).toBe(false);
+  });
+
+  it("handles real exam list scenarios: ex-109, ex-101, and ex-301", () => {
+    // ex-109: SMP Kelas IX (Ujian Tengah Semester IPA Terpadu)
+    const ex109: ExamItem = {
+      ...baseExam,
+      id: "ex-109",
+      title: "Ujian Tengah Semester IPA Terpadu",
+      level: "SMP Kelas IX",
+      className: undefined,
+    };
+    // Ahmad Fauzan (VII-A) must NOT see Grade IX exam
+    expect(matchExamToStudent(ex109, "SMPN 1 Cilegon (VII-A)")).toBe(false);
+    // Kevin Ramadhan (IX-B) MUST see Grade IX exam
+    expect(matchExamToStudent(ex109, "SMPN 1 Cilegon (IX-B)")).toBe(true);
+
+    // ex-101: SMP Kelas VII, VIII & IX (Asesmen Sumatif Matematika & Logika Digital)
+    const ex101: ExamItem = {
+      ...baseExam,
+      id: "ex-101",
+      title: "Asesmen Sumatif Matematika & Logika Digital",
+      level: "SMP Kelas VII, VIII & IX",
+      className: undefined,
+    };
+    // Visible to VII, VIII, and IX students
+    expect(matchExamToStudent(ex101, "SMPN 1 Cilegon (VII-A)")).toBe(true);
+    expect(matchExamToStudent(ex101, "SMPN 1 Cilegon (VIII-B)")).toBe(true);
+    expect(matchExamToStudent(ex101, "SMPN 1 Cilegon (IX-B)")).toBe(true);
+
+    // ex-301: Informatika XII
+    const ex301: ExamItem = {
+      ...baseExam,
+      id: "ex-301",
+      title: "Algoritma & Struktur Data / Informatika XII",
+      level: "SMP, SMU/SMK & S1",
+      className: undefined,
+    };
+    // Grade 7 student cannot see Grade 12 Informatika
+    expect(matchExamToStudent(ex301, "SMPN 1 Cilegon (VII-A)")).toBe(false);
   });
 });

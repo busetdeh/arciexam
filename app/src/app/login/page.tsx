@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { DUMMY_ACCOUNTS } from "@/data/dummyAccounts";
 import { clearActiveDemoAccount, setActiveDemoAccount } from "@/hooks/useAuthUser";
+import { addOrUpdateSession, type UserSession } from "@/lib/multiSession";
 import { createClient } from "@/lib/supabase/client";
 
 export default function StudentLoginPage() {
@@ -84,6 +85,22 @@ export default function StudentLoginPage() {
         );
         return;
       }
+
+      const authSession: UserSession = {
+        id: `sess-${authData.user.id}`,
+        userId: authData.user.id,
+        email: authData.user.email ?? email,
+        fullName: profile?.full_name || email.split("@")[0],
+        role: "mahasiswa",
+        roleLabel: "Siswa / Mahasiswa",
+        institution: profile?.institution || "Institusi",
+        canManageStudents: false,
+        isSuperadmin: false,
+        isDemo: false,
+        route: "/student",
+        lastActive: Date.now(),
+      };
+      addOrUpdateSession(authSession);
     }
 
     setLoading(false);

@@ -13,30 +13,51 @@ export function isOwnerOrGlobal(institution?: string | null): boolean {
 }
 
 export function extractGradeLevel(str?: string | null): number | null {
-  if (!str) return null;
+  const all = extractAllGradeLevels(str);
+  return all.length > 0 ? all[0] : null;
+}
+
+export function extractAllGradeLevels(str?: string | null): number[] {
+  if (!str) return [];
   const s = str.toUpperCase();
+  const grades = new Set<number>();
 
-  // Roman numerals check (longest first to avoid substring confusion: VIII, VII, XII, XI, IX, X)
-  if (/\bVIII\b|VIII[-_\s]|\(VIII\)/.test(s)) return 8;
-  if (/\bVII\b|VII[-_\s]|\(VII\)/.test(s)) return 7;
-  if (/\bXII\b|XII[-_\s]|\(XII\)/.test(s)) return 12;
-  if (/\bXI\b|XI[-_\s]|\(XI\)/.test(s)) return 11;
-  if (/\bIX\b|IX[-_\s]|\(IX\)/.test(s)) return 9;
-  if (/\bX\b|X[-_\s]|\(X\)/.test(s)) return 10;
+  // Check Roman numerals:
+  // VIII, VII, XII, XI, IX, X
+  if (/\bVIII\b|VIII[-_\s]|\(VIII\)/.test(s)) grades.add(8);
+  if (/\bVII\b|VII[-_\s]|\(VII\)/.test(s)) grades.add(7);
+  if (/\bXII\b|XII[-_\s]|\(XII\)/.test(s)) grades.add(12);
+  if (/\bXI\b|XI[-_\s]|\(XI\)/.test(s)) grades.add(11);
+  if (/\bIX\b|IX[-_\s]|\(IX\)/.test(s)) grades.add(9);
+  if (/\bX\b|X[-_\s]|\(X\)/.test(s)) grades.add(10);
 
-  // Arabic numerals:
-  // e.g. "Kelas 7", "7-A", "7A", "(7)", "Kelas VII (7)", "Tingkat 7"
-  const wordMatch = s.match(/(?:KELAS|TINGKAT|GR|GRADE)\s*([0-9]+)/);
-  if (wordMatch) {
-    return parseInt(wordMatch[1], 10);
+  // Range checks like "VII - IX", "7 - 9", "7-9", "VII s/d IX":
+  if (/(?:VII|7)\s*(?:-|S\/D|SAMPAI|TO)\s*(?:IX|9)/.test(s)) {
+    grades.add(7);
+    grades.add(8);
+    grades.add(9);
+  }
+  if (/(?:X|10)\s*(?:-|S\/D|SAMPAI|TO)\s*(?:XII|12)/.test(s)) {
+    grades.add(10);
+    grades.add(11);
+    grades.add(12);
   }
 
-  const numMatch = s.match(/\b(1[0-2]|[7-9])\b/);
-  if (numMatch) {
-    return parseInt(numMatch[1], 10);
+  // Arabic numerals with prefix (e.g. "Kelas 7", "Tingkat 9")
+  const wordMatches = s.matchAll(/(?:KELAS|TINGKAT|GR|GRADE)\s*([0-9]+)/g);
+  for (const m of wordMatches) {
+    const val = parseInt(m[1], 10);
+    if (val >= 1 && val <= 12) grades.add(val);
   }
 
-  return null;
+  // Standalone numbers 7 through 12
+  const numMatches = s.matchAll(/\b(1[0-2]|[7-9])\b/g);
+  for (const m of numMatches) {
+    const val = parseInt(m[1], 10);
+    grades.add(val);
+  }
+
+  return Array.from(grades).sort((a, b) => a - b);
 }
 
 export function extractSubClass(str?: string | null): string | null {
@@ -64,63 +85,77 @@ export function matchExamToStudent(
     (userClass || "").trim() ||
     (userInstitution ? parseUnitAndClass(userInstitution).className : "");
 
-  // If exam has no specific class requirement or is set to "Semua Tingkat" / empty, all students can see it
-  const examTargetClass = (exam.className || "").trim();
-  if (!examTargetClass) {
-    // If exam has no className, check if exam title explicitly mentions a specific class
-    const titleGrade = extractGradeLevel(exam.title);
-    if (titleGrade !== null && resolvedClass) {
-      const studentGrade = extractGradeLevel(resolvedClass);
-      if (studentGrade !== null && studentGrade !== titleGrade) {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  const examTargetLower = examTargetClass.toLowerCase();
-  if (
-    examTargetLower.includes("semua tingkat") ||
-    examTargetLower.includes("semua kelas") ||
-    examTargetLower === "semua"
-  ) {
-    return true;
-  }
-
   // If student has no class registered, allow them to view exams for their school
   if (!resolvedClass) {
     return true;
   }
 
-  // 3. Match grade levels (7, 8, 9, 10, 11, 12, etc.)
   const studentGrade = extractGradeLevel(resolvedClass);
-  const examGrade =
-    extractGradeLevel(examTargetClass) ?? extractGradeLevel(exam.title);
+  const studentSubClass = extractSubClass(resolvedClass);
 
-  if (studentGrade !== null && examGrade !== null) {
-    if (studentGrade !== examGrade) {
-      return false; // Grade mismatch! E.g. Grade 9 student cannot see Grade 7 exam
-    }
+  // If exam has no specific class requirement or is set to "Semua Tingkat" / empty
+  const examTargetClass = (exam.className || "").trim();
+  const examTargetLower = examTargetClass.toLowerCase();
+  const isTargetAll =
+    examTargetLower.includes("semua tingkat") ||
+    examTargetLower.includes("semua kelas") ||
+    examTargetLower === "semua";
 
-    // Both are same grade (e.g. both Grade 7).
-    // If the exam specified a specific section/rombel (e.g. "VII-A"), check if student matches
-    const examSubClass = extractSubClass(examTargetClass);
-    const studentSubClass = extractSubClass(resolvedClass);
-    if (examSubClass && studentSubClass) {
-      return examSubClass === studentSubClass;
-    }
-
-    // General grade (e.g. "Kelas VII (7)") matches all sections of that grade (VII-A, VII-B, etc.)
+  if (isTargetAll) {
     return true;
   }
 
-  // Fallback string matching if grade couldn't be extracted numerically
-  const normStudentClass = resolvedClass.toLowerCase().replace(/[\s-_]/g, "");
-  const normExamClass = examTargetClass.toLowerCase().replace(/[\s-_]/g, "");
-  return (
-    normExamClass.includes(normStudentClass) ||
-    normStudentClass.includes(normExamClass)
-  );
+  // Check sub-class (rombel) restriction if exam specifies one (e.g. "VII-A" vs "VII-B")
+  if (examTargetClass) {
+    const examSubClass = extractSubClass(examTargetClass);
+    if (examSubClass && studentSubClass && examSubClass !== studentSubClass) {
+      return false;
+    }
+  }
+
+  // 3. Collect targeted grades from exam.className, exam.level, and exam.title
+  const classNameGrades = extractAllGradeLevels(exam.className);
+  const levelGrades = extractAllGradeLevels(exam.level);
+  const titleGrades = extractAllGradeLevels(exam.title);
+
+  // If exam specified className with grades (e.g. "Kelas VII (7)"), that takes primary precedence
+  if (classNameGrades.length > 0) {
+    if (studentGrade !== null && !classNameGrades.includes(studentGrade)) {
+      return false;
+    }
+    return true;
+  }
+
+  // If exam.level specified grades (e.g. "SMP Kelas IX" or "SMP Kelas VII, VIII & IX")
+  if (levelGrades.length > 0) {
+    if (studentGrade !== null && !levelGrades.includes(studentGrade)) {
+      return false;
+    }
+    // Also if title specifies a grade different from student, reject
+    if (titleGrades.length > 0 && studentGrade !== null && !titleGrades.includes(studentGrade)) {
+      return false;
+    }
+    return true;
+  }
+
+  // If exam.title explicitly mentions a specific class (e.g. "Informatika XII" or "Matematika Kelas 7")
+  if (titleGrades.length > 0) {
+    if (studentGrade !== null && !titleGrades.includes(studentGrade)) {
+      return false;
+    }
+  }
+
+  // Fallback string matching if grade couldn't be extracted numerically but className is set
+  if (examTargetClass && studentGrade === null) {
+    const normStudentClass = resolvedClass.toLowerCase().replace(/[\s-_]/g, "");
+    const normExamClass = examTargetClass.toLowerCase().replace(/[\s-_]/g, "");
+    return (
+      normExamClass.includes(normStudentClass) ||
+      normStudentClass.includes(normExamClass)
+    );
+  }
+
+  return true;
 }
 
 export function matchExamToSchool(
