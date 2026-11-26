@@ -102,6 +102,7 @@ export interface ManagedUser {
   email: string;
   role: "Siswa / Mahasiswa" | "Guru / Dosen" | "Pengawas" | "Admin Institusi";
   unit: string;
+  className?: string;
   status: "Aktif" | "Nonaktif";
   canManageStudents?: boolean;
 }

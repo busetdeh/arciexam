@@ -6,6 +6,7 @@ import { getInstructorNav } from "@/app/instructor/nav";
 import { DashboardShell } from "@/components/DashboardShell";
 import { useAuthUser } from "@/hooks/useAuthUser";
 import { fetchManagedUsersFromSupabase } from "@/lib/supabase/dbSync";
+import { formatUnitWithClass, parseUnitAndClass } from "@/lib/userClass";
 import { type ManagedUser, useExamStore } from "@/store/examStore";
 
 export default function InstructorStudentsPage() {
@@ -25,7 +26,8 @@ export default function InstructorStudentsPage() {
   const [newName, setNewName] = useState("");
   const [newEmail, setNewEmail] = useState("");
   const [newPassword, setNewPassword] = useState("Password123!");
-  const [newUnit, setNewUnit] = useState("SMAN 1 Jakarta (XII IPA)");
+  const [newSchool, setNewSchool] = useState("SMAN 1 Jakarta");
+  const [newClassName, setNewClassName] = useState("XII IPA");
   const [submitting, setSubmitting] = useState(false);
   const [actionMsg, setActionMsg] = useState<{
     type: "ok" | "err";
@@ -45,10 +47,17 @@ export default function InstructorStudentsPage() {
 
   const students = users.filter((u) => {
     if (u.role !== "Siswa / Mahasiswa") return false;
+    const { unit: schoolUnit, className: userClass } = parseUnitAndClass(
+      u.unit,
+      u.className
+    );
+    const q = query.toLowerCase();
     return (
-      u.name.toLowerCase().includes(query.toLowerCase()) ||
-      u.email.toLowerCase().includes(query.toLowerCase()) ||
-      u.unit.toLowerCase().includes(query.toLowerCase())
+      !q ||
+      u.name.toLowerCase().includes(q) ||
+      u.email.toLowerCase().includes(q) ||
+      schoolUnit.toLowerCase().includes(q) ||
+      userClass.toLowerCase().includes(q)
     );
   });
 
@@ -58,6 +67,8 @@ export default function InstructorStudentsPage() {
     setActionMsg(null);
     setSubmitting(true);
 
+    const finalUnit = formatUnitWithClass(newSchool, newClassName);
+
     try {
       const res = await fetch("/api/instructor/students", {
         method: "POST",
@@ -66,7 +77,7 @@ export default function InstructorStudentsPage() {
           name: newName.trim(),
           email: newEmail.trim(),
           password: newPassword,
-          unit: newUnit.trim() || "Sekolah / Kampus",
+          unit: finalUnit,
         }),
       });
       const data = (await res.json()) as {
@@ -81,7 +92,12 @@ export default function InstructorStudentsPage() {
         setSubmitting(false);
         return;
       }
-      setUsers([data.student, ...users]);
+      const createdStudent: ManagedUser = {
+        ...data.student,
+        unit: finalUnit,
+        className: newClassName.trim() || undefined,
+      };
+      setUsers([createdStudent, ...users]);
       setNewName("");
       setNewEmail("");
       setActionMsg({
@@ -201,7 +217,7 @@ export default function InstructorStudentsPage() {
               </div>
               <form
                 onSubmit={handleAddStudent}
-                className="grid grid-cols-1 sm:grid-cols-5 gap-3"
+                className="grid grid-cols-1 sm:grid-cols-6 gap-3"
               >
                 <input
                   required
@@ -230,9 +246,16 @@ export default function InstructorStudentsPage() {
                 />
                 <input
                   type="text"
-                  value={newUnit}
-                  onChange={(e) => setNewUnit(e.target.value)}
-                  placeholder="Kelas / Sekolah"
+                  value={newSchool}
+                  onChange={(e) => setNewSchool(e.target.value)}
+                  placeholder="Sekolah / Unit"
+                  className="px-3.5 py-2 rounded-lg bg-surface-container-low text-sm"
+                />
+                <input
+                  type="text"
+                  value={newClassName}
+                  onChange={(e) => setNewClassName(e.target.value)}
+                  placeholder="Kelas (cth: VII-A)"
                   className="px-3.5 py-2 rounded-lg bg-surface-container-low text-sm"
                 />
                 <button
@@ -265,12 +288,15 @@ export default function InstructorStudentsPage() {
                     <tr className="border-b border-outline-variant/40 text-xs uppercase text-on-surface-variant">
                       <th className="py-3 pr-4">Nama</th>
                       <th className="py-3 pr-4">Email</th>
-                      <th className="py-3 pr-4">Sekolah / Kelas</th>
+                      <th className="py-3 pr-4">Kelas</th>
+                      <th className="py-3 pr-4">Sekolah / Unit</th>
                       <th className="py-3">Status</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-outline-variant/20">
-                    {students.map((s) => (
+                    {students.map((s) => {
+                      const { unit: schoolUnit, className: userClass } = parseUnitAndClass(s.unit, s.className);
+                      return (
                       <tr key={s.id}>
                         <td className="py-3 pr-4 font-semibold text-primary">
                           {s.name}
@@ -278,7 +304,16 @@ export default function InstructorStudentsPage() {
                         <td className="py-3 pr-4 text-xs text-on-surface-variant">
                           {s.email}
                         </td>
-                        <td className="py-3 pr-4 text-xs">{s.unit}</td>
+                        <td className="py-3 pr-4">
+                          {userClass ? (
+                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-secondary-fixed text-on-secondary-fixed shadow-xs">
+                              {userClass}
+                            </span>
+                          ) : (
+                            <span className="text-xs text-on-surface-variant font-medium">—</span>
+                          )}
+                        </td>
+                        <td className="py-3 pr-4 text-xs font-medium text-primary">{schoolUnit}</td>
                         <td className="py-3">
                           <button
                             type="button"
@@ -293,7 +328,8 @@ export default function InstructorStudentsPage() {
                           </button>
                         </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

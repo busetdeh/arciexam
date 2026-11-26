@@ -16,6 +16,7 @@ import {
   parseUsersCsv,
   SAMPLE_USERS_CSV,
 } from "@/lib/csvUsers";
+import { formatUnitWithClass, parseUnitAndClass } from "@/lib/userClass";
 import {
   fetchAttemptsFromSupabase,
   fetchExamsFromSupabase,
@@ -67,6 +68,7 @@ export default function AdminDashboardPage() {
   const [newRole, setNewRole] =
     useState<ManagedUser["role"]>("Siswa / Mahasiswa");
   const [newUnit, setNewUnit] = useState("SMAN 1 Jakarta");
+  const [newClassName, setNewClassName] = useState("");
   const [creatingUser, setCreatingUser] = useState(false);
   const [serviceRoleReady, setServiceRoleReady] = useState<boolean | null>(null);
   const [institutionNames, setInstitutionNames] = useState<string[]>([]);
@@ -76,12 +78,14 @@ export default function AdminDashboardPage() {
   const [editForm, setEditForm] = useState<{
     name: string;
     unit: string;
+    className: string;
     role: ManagedUser["role"];
     status: ManagedUser["status"];
     canManageStudents: boolean;
   }>({
     name: "",
     unit: "",
+    className: "",
     role: "Siswa / Mahasiswa",
     status: "Aktif",
     canManageStudents: false,
@@ -114,9 +118,17 @@ export default function AdminDashboardPage() {
       u,
       isRootOwner(profile) ? null : profile.institution
     );
+    const { unit: schoolUnit, className: userClass } = parseUnitAndClass(
+      u.unit,
+      u.className
+    );
+    const q = query.toLowerCase();
     const matchQ =
-      u.name.toLowerCase().includes(query.toLowerCase()) ||
-      u.email.toLowerCase().includes(query.toLowerCase());
+      !q ||
+      u.name.toLowerCase().includes(q) ||
+      u.email.toLowerCase().includes(q) ||
+      schoolUnit.toLowerCase().includes(q) ||
+      userClass.toLowerCase().includes(q);
     const matchR = roleFilter === "Semua" || u.role === roleFilter;
     return matchSchool && matchQ && matchR;
   });
@@ -139,6 +151,8 @@ export default function AdminDashboardPage() {
     setActionMsg(null);
     setCreatingUser(true);
 
+    const finalUnit = formatUnitWithClass(newUnit, newClassName);
+
     try {
       const res = await fetch("/api/admin/users", {
         method: "POST",
@@ -148,7 +162,7 @@ export default function AdminDashboardPage() {
           email: newEmail.trim(),
           password: newPassword,
           role: newRole,
-          unit: newUnit.trim() || "Institusi",
+          unit: finalUnit,
         }),
       });
       const data = (await res.json()) as {
@@ -164,9 +178,16 @@ export default function AdminDashboardPage() {
         return;
       }
 
-      setUsers([data.user, ...users]);
+      const createdUser: ManagedUser = {
+        ...data.user,
+        unit: finalUnit,
+        className: newClassName.trim() || undefined,
+      };
+
+      setUsers([createdUser, ...users]);
       setNewName("");
       setNewEmail("");
+      setNewClassName("");
       setActionMsg({
         type: "ok",
         text: `Pengguna ${data.user.name} berhasil dibuat di Supabase Auth & Profiles.`,
@@ -366,6 +387,7 @@ export default function AdminDashboardPage() {
     if (!editingUser || savingEdit) return;
     setSavingEdit(true);
     setActionMsg(null);
+    const finalUnit = formatUnitWithClass(editForm.unit, editForm.className);
     try {
       const res = await fetch("/api/admin/users", {
         method: "PATCH",
@@ -374,7 +396,7 @@ export default function AdminDashboardPage() {
           action: "update",
           id: editingUser.id,
           name: editForm.name,
-          unit: editForm.unit,
+          unit: finalUnit,
           role: editForm.role,
           status: editForm.status,
           canManageStudents: editForm.canManageStudents,
@@ -394,7 +416,8 @@ export default function AdminDashboardPage() {
             ? {
                 ...row,
                 name: editForm.name,
-                unit: editForm.unit,
+                unit: finalUnit,
+                className: editForm.className.trim() || undefined,
                 role: editForm.role,
                 status: editForm.status,
                 canManageStudents: editForm.canManageStudents,
@@ -512,7 +535,7 @@ export default function AdminDashboardPage() {
             )}
           </div>
           <form
-            className="grid grid-cols-1 sm:grid-cols-6 gap-3"
+            className="grid grid-cols-1 sm:grid-cols-7 gap-3"
             onSubmit={handleAddUser}
           >
             <input
@@ -558,6 +581,13 @@ export default function AdminDashboardPage() {
               value={newUnit}
               onChange={(e) => setNewUnit(e.target.value)}
               placeholder="Sekolah / Unit"
+              className="px-3 py-2 rounded-lg bg-surface-container-low text-sm"
+            />
+            <input
+              type="text"
+              value={newClassName}
+              onChange={(e) => setNewClassName(e.target.value)}
+              placeholder="Kelas (opsional, cth: VII-A)"
               className="px-3 py-2 rounded-lg bg-surface-container-low text-sm"
             />
             <datalist id="institutions-list">
@@ -649,6 +679,7 @@ export default function AdminDashboardPage() {
                     <th className="py-3 pr-3">Nama</th>
                     <th className="py-3 pr-3">Email</th>
                     <th className="py-3 pr-3">Peran</th>
+                    <th className="py-3 pr-3">Kelas</th>
                     <th className="py-3 pr-3">Unit</th>
                     <th className="py-3 pr-3">Backup Siswa</th>
                     <th className="py-3 pr-3">Status</th>
@@ -656,7 +687,9 @@ export default function AdminDashboardPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-outline-variant/20">
-                  {filteredUsers.map((u) => (
+                  {filteredUsers.map((u) => {
+                    const { unit: schoolUnit, className: userClass } = parseUnitAndClass(u.unit, u.className);
+                    return (
                     <tr key={u.id}>
                       <td className="py-3 pr-3 font-semibold text-primary">
                         {u.name}
@@ -685,7 +718,16 @@ export default function AdminDashboardPage() {
                           </option>
                         </select>
                       </td>
-                      <td className="py-3 pr-3 text-xs">{u.unit}</td>
+                      <td className="py-3 pr-3">
+                        {userClass ? (
+                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-secondary-fixed text-on-secondary-fixed shadow-xs">
+                            {userClass}
+                          </span>
+                        ) : (
+                          <span className="text-xs text-on-surface-variant font-medium">—</span>
+                        )}
+                      </td>
+                      <td className="py-3 pr-3 text-xs font-medium text-primary">{schoolUnit}</td>
                       <td className="py-3 pr-3">
                         {u.role === "Guru / Dosen" ? (
                           <button
@@ -729,10 +771,12 @@ export default function AdminDashboardPage() {
                           <button
                             type="button"
                             onClick={() => {
+                              const { unit: schoolUnit, className: userClass } = parseUnitAndClass(u.unit, u.className);
                               setEditingUser(u);
                               setEditForm({
                                 name: u.name,
-                                unit: u.unit,
+                                unit: schoolUnit,
+                                className: userClass,
                                 role: u.role,
                                 status: u.status,
                                 canManageStudents: Boolean(u.canManageStudents),
@@ -759,7 +803,8 @@ export default function AdminDashboardPage() {
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -847,6 +892,20 @@ export default function AdminDashboardPage() {
                   onChange={(e) =>
                     setEditForm((f) => ({ ...f, unit: e.target.value }))
                   }
+                  className="w-full px-3 py-2 rounded-lg bg-surface-container-low text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-on-surface-variant mb-1">
+                  Kelas / Rombel (Khusus Siswa / Mahasiswa)
+                </label>
+                <input
+                  type="text"
+                  value={editForm.className}
+                  onChange={(e) =>
+                    setEditForm((f) => ({ ...f, className: e.target.value }))
+                  }
+                  placeholder="Contoh: VII-A, IX-B, XII IPA"
                   className="w-full px-3 py-2 rounded-lg bg-surface-container-low text-sm"
                 />
               </div>
