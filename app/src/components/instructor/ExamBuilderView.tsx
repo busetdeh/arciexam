@@ -14,7 +14,6 @@ import {
 import {
   type ExamItem,
   type ExamQuestion,
-  type SubjectItem,
   useExamStore,
 } from "@/store/examStore";
 
@@ -94,6 +93,9 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
   const userEditedLevelRef = useRef(Boolean(existing?.level));
   const detectedLevel = detectInstitutionLevel(profile.institution);
 
+  // Stepper state: 1: Identitas & Kelas, 2: Sesi & Keamanan, 3: Butir Soal, 4: Verifikasi & Terbitkan
+  const [currentStep, setCurrentStep] = useState<1 | 2 | 3 | 4>(1);
+
   const [id] = useState(
     () => existing?.id ?? `ex-${Math.floor(400 + Math.random() * 500)}`
   );
@@ -170,6 +172,13 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
     setSubModalError(null);
   }
 
+  function generateRandomToken() {
+    const prefixes = ["ARCI", "EXAM", "EVAL", "CBT", "TEST"];
+    const prefix = prefixes[Math.floor(Math.random() * prefixes.length)];
+    const code = Math.floor(1000 + Math.random() * 9000);
+    setAccessCode(`${prefix}-${code}`);
+  }
+
   // Current class options based on active level
   const classOptions = getClassOptionsForLevel(level);
 
@@ -180,8 +189,7 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
     }
   }, [profile.institution, existing]);
 
-  // A builder opened directly by URL must use the current remote question bank,
-  // not only the last Zustand-persisted snapshot in this browser.
+  // A builder opened directly by URL must use the current remote question bank
   useEffect(() => {
     if (!examId) return;
     let active = true;
@@ -212,6 +220,13 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
     if (idx === 0) return;
     const copy = [...questions];
     [copy[idx - 1], copy[idx]] = [copy[idx], copy[idx - 1]];
+    setQuestions(copy);
+  };
+
+  const moveDown = (idx: number) => {
+    if (idx === questions.length - 1) return;
+    const copy = [...questions];
+    [copy[idx + 1], copy[idx]] = [copy[idx], copy[idx + 1]];
     setQuestions(copy);
   };
 
@@ -256,6 +271,17 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
   function deleteQuestion(qId: string) {
     setQuestions((prev) => prev.filter((q) => q.id !== qId));
     if (editingId === qId) setEditingId(null);
+  }
+
+  function duplicateQuestion(q: ExamQuestion) {
+    const newQ: ExamQuestion = {
+      ...q,
+      id: `Q-${Date.now().toString(36)}`,
+      prompt: `${q.prompt} (Salinan)`,
+      options: q.options.map((opt) => ({ ...opt })),
+    };
+    setQuestions((prev) => [...prev, newQ]);
+    setEditingId(newQ.id);
   }
 
   function handleImportQti(e: React.ChangeEvent<HTMLInputElement>) {
@@ -318,21 +344,25 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
     setPublishedMsg(null);
 
     if (!title.trim()) {
-      setValidationError("Judul ujian tidak boleh kosong.");
+      setValidationError("Judul ujian tidak boleh kosong (Langkah 1).");
+      setCurrentStep(1);
       return;
     }
     if (duration <= 0) {
-      setValidationError("Durasi ujian harus lebih dari 0 menit.");
+      setValidationError("Durasi ujian harus lebih dari 0 menit (Langkah 2).");
+      setCurrentStep(2);
       return;
     }
     if (questions.length === 0) {
-      setValidationError("Minimal harus terdapat 1 butir soal.");
+      setValidationError("Minimal harus terdapat 1 butir soal sebelum diterbitkan (Langkah 3).");
+      setCurrentStep(3);
       return;
     }
     if (startsAt && endsAt && new Date(endsAt) <= new Date(startsAt)) {
       setValidationError(
-        "Batas akhir jadwal harus lebih lambat daripada jadwal mulai."
+        "Batas akhir jadwal harus lebih lambat daripada jadwal mulai (Langkah 2)."
       );
+      setCurrentStep(2);
       return;
     }
 
@@ -361,12 +391,56 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
     );
     setPublishedMsg(
       status === "Published"
-        ? `Ujian "${title}" diterbitkan${
+        ? `Ujian "${title}" berhasil diterbitkan${
             synced ? " & tersinkron ke Supabase DB" : ""
-          }! Kini muncul di Dasbor Peserta (/student/exam/${id}).`
-        : `Draft "${title}" tersimpan.`
+          }! Kode Akses: ${accessCode}`
+        : `Draft ujian "${title}" berhasil disimpan.`
     );
   }
+
+  const totalPoints = questions.reduce((acc, q) => acc + (q.points || 0), 0);
+
+  // Pre-flight validation checklist for Step 4
+  const preflightChecks = [
+    {
+      title: "Judul Ujian",
+      ready: Boolean(title.trim()),
+      detail: title.trim() || "Belum diisi",
+      step: 1 as const,
+    },
+    {
+      title: "Jenjang & Semester",
+      ready: Boolean(level && semester),
+      detail: `${level} • ${semester}`,
+      step: 1 as const,
+    },
+    {
+      title: "Kelas & Mata Pelajaran",
+      ready: Boolean(className && subject),
+      detail: `${className || "Belum dipilih"} • ${subject || "Belum dipilih"}`,
+      step: 1 as const,
+    },
+    {
+      title: "Durasi Pengerjaan",
+      ready: duration > 0,
+      detail: `${duration} Menit`,
+      step: 2 as const,
+    },
+    {
+      title: "Kode Akses Peserta (Token)",
+      ready: Boolean(accessCode.trim()),
+      detail: accessCode.trim() || "Belum diatur",
+      step: 2 as const,
+    },
+    {
+      title: "Butir Soal & Kunci Jawaban",
+      ready: questions.length > 0,
+      detail: `${questions.length} Butir Soal (${totalPoints} Poin)`,
+      step: 3 as const,
+    },
+  ];
+
+  const allChecksReady = preflightChecks.every((c) => c.ready);
 
   return (
     <DashboardShell
@@ -376,640 +450,1062 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
       navItems={getInstructorNav(profile)}
     >
       <div className="space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-4">
+        {/* Top Header & Fast Actions */}
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-outline-variant/20 pb-4">
           <div>
-            <h1 className="font-headline-lg text-headline-lg-mobile sm:text-headline-lg text-primary font-bold">
-              Exam Builder ({id})
-            </h1>
-            <p className="font-body-md text-on-surface-variant">
-              Susun butir soal, atur parameter ujian, dan terbitkan langsung ke
-              portal peserta.
+            <div className="flex items-center gap-2">
+              <h1 className="font-headline-lg text-headline-lg-mobile sm:text-headline-lg text-primary font-bold">
+                Alur Pembuatan Ujian
+              </h1>
+              <span className="text-xs font-mono font-bold bg-secondary-fixed text-on-secondary-fixed px-2 py-0.5 rounded">
+                {id}
+              </span>
+            </div>
+            <p className="font-body-md text-on-surface-variant text-xs sm:text-sm">
+              Panduan 4 langkah mudah untuk guru menyusun soal, mengatur sesi, dan mempublikasikan ujian.
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
+
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => saveExam("Draft")}
-              className="px-4 py-2.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-primary font-label-lg text-xs font-bold"
+              className="px-4 py-2 rounded-lg bg-surface-container hover:bg-surface-container-high text-primary font-label-lg text-xs font-bold transition-colors"
             >
               Simpan Draft
             </button>
             <button
               type="button"
               onClick={() => saveExam("Published")}
-              className="px-5 py-2.5 rounded-lg bg-primary hover:bg-primary-container text-on-primary font-label-lg text-xs font-bold"
+              className="px-5 py-2 rounded-lg bg-primary hover:bg-primary-container text-on-primary font-label-lg text-xs font-bold shadow-sm transition-colors"
             >
-              Terbitkan Ujian
+              Terbitkan Ujian Sekarang 🚀
             </button>
           </div>
         </div>
 
         {validationError && (
-          <div className="p-4 rounded-xl bg-error-container text-on-error-container text-sm font-semibold">
-            {validationError}
+          <div className="p-4 rounded-xl bg-error-container text-on-error-container text-xs sm:text-sm font-semibold flex items-center justify-between gap-2 shadow-sm">
+            <span>⚠️ {validationError}</span>
+            <button
+              type="button"
+              onClick={() => setValidationError(null)}
+              className="text-xs underline hover:opacity-80"
+            >
+              Tutup
+            </button>
           </div>
         )}
 
         {publishedMsg && (
-          <div className="p-4 rounded-xl bg-tertiary-fixed text-on-tertiary-fixed flex flex-wrap items-center justify-between gap-3">
-            <span className="text-sm font-semibold">{publishedMsg}</span>
-            <Link
-              href={`/student/exam/${id}`}
-              className="px-3 py-1.5 rounded-lg bg-primary text-on-primary text-xs font-bold"
-            >
-              Pratinjau Sesi →
-            </Link>
+          <div className="p-4 rounded-xl bg-tertiary-fixed text-on-tertiary-fixed flex flex-wrap items-center justify-between gap-3 shadow-sm">
+            <span className="text-xs sm:text-sm font-semibold">✅ {publishedMsg}</span>
+            <div className="flex items-center gap-2">
+              <Link
+                href={`/student/exam/${id}`}
+                className="px-3 py-1.5 rounded-lg bg-primary text-on-primary text-xs font-bold hover:bg-primary-container transition-colors"
+              >
+                Pratinjau Sesi Peserta →
+              </Link>
+            </div>
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* Question List */}
-          <section className="lg:col-span-8 bg-surface-container-lowest rounded-xl p-6 shadow-sm border border-outline-variant/20 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-headline-sm text-primary font-bold">
-                Daftar Butir Soal ({questions.length})
-              </h2>
-              <label className="px-3 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-primary text-xs font-bold cursor-pointer">
-                Impor QTI 2.1 (XML/JSON)
-                <input
-                  type="file"
-                  accept=".xml,.json,application/xml,text/xml,application/json"
-                  onChange={handleImportQti}
-                  className="hidden"
-                />
-              </label>
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              <select
-                value={newType}
-                onChange={(e) =>
-                  setNewType(
-                    e.target.value as "pilihan-ganda" | "esai" | "numerik"
-                  )
-                }
-                aria-label="Tipe soal baru"
-                className="px-3 py-2 rounded-lg bg-surface-container-low text-xs font-semibold"
-              >
-                <option value="pilihan-ganda">Pilihan Ganda</option>
-                <option value="numerik">Numerik</option>
-                <option value="esai">Esai</option>
-              </select>
-              <input
-                ref={newPromptRef}
-                type="text"
-                value={newPrompt}
-                onChange={(e) => {
-                  setNewPrompt(e.target.value);
-                  if (validationError) setValidationError(null);
-                }}
-                placeholder="Ketik pertanyaan baru..."
-                className="flex-1 min-w-[200px] px-3.5 py-2 rounded-lg bg-surface-container-low text-sm focus:outline-none focus:ring-2 focus:ring-secondary"
-              />
-              <button
-                type="button"
-                onClick={handleAddQuestion}
-                className="px-4 py-2 rounded-lg bg-secondary text-on-secondary text-xs font-bold shrink-0"
-              >
-                + Tambah Soal
-              </button>
-            </div>
-
-            <div className="space-y-3">
-              {questions.map((q, idx) => {
-                const isEditing = editingId === q.id;
-                return (
-                  <div
-                    key={q.id}
-                    draggable
-                    onDragStart={() => setDragIdx(idx)}
-                    onDragOver={(e) => e.preventDefault()}
-                    onDrop={() => handleDropQuestion(idx)}
-                    className={`p-4 rounded-xl bg-surface-container-low space-y-3 transition-opacity ${
-                      dragIdx === idx ? "opacity-60 ring-2 ring-secondary" : ""
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-xs font-bold text-secondary">
-                            #{idx + 1}
-                          </span>
-                          <span className="px-2 py-0.5 rounded bg-surface-container-lowest text-[11px] font-semibold">
-                            {q.section}
-                          </span>
-                          <span className="px-2 py-0.5 rounded bg-primary-fixed text-on-primary-fixed text-[10px] font-bold uppercase">
-                            {q.type ?? "pilihan-ganda"}
-                          </span>
-                        </div>
-                        <div className="font-body-md text-primary font-medium mt-1 line-clamp-2">
-                          {q.prompt}
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <span className="px-2.5 py-1 rounded bg-secondary-fixed text-on-secondary-fixed text-xs font-bold">
-                          {q.points} Poin
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setEditingId(isEditing ? null : q.id)
-                          }
-                          aria-label={`Edit soal ${idx + 1}`}
-                          className="px-2.5 py-1.5 rounded bg-surface-container hover:bg-surface-container-high text-primary text-xs font-bold"
-                        >
-                          {isEditing ? "Tutup" : "Edit"}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => moveUp(idx)}
-                          disabled={idx === 0}
-                          aria-label={`Naikkan soal ${idx + 1}`}
-                          className="p-1.5 rounded bg-surface-container hover:bg-surface-container-high disabled:opacity-40"
-                        >
-                          <span className="material-symbols-outlined text-[18px]">
-                            arrow_upward
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => deleteQuestion(q.id)}
-                          aria-label={`Hapus soal ${idx + 1}`}
-                          className="p-1.5 rounded bg-error-container text-on-error-container hover:opacity-80"
-                        >
-                          <span className="material-symbols-outlined text-[18px]">
-                            delete
-                          </span>
-                        </button>
-                      </div>
-                    </div>
-
-                    {isEditing && (
-                      <div className="pt-3 border-t border-outline-variant/25 space-y-3 bg-surface-container-lowest p-4 rounded-xl">
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                          <div>
-                            <label className="block text-[11px] font-bold text-on-surface-variant mb-1">
-                              Bagian / Topik
-                            </label>
-                            <input
-                              type="text"
-                              value={q.section}
-                              onChange={(e) =>
-                                updateQuestion(q.id, { section: e.target.value })
-                              }
-                              className="w-full px-3 py-1.5 rounded-lg bg-surface-container-low text-xs"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-[11px] font-bold text-on-surface-variant mb-1">
-                              Tipe Soal
-                            </label>
-                            <select
-                              value={q.type ?? "pilihan-ganda"}
-                              onChange={(e) =>
-                                updateQuestion(q.id, {
-                                  type: e.target.value as
-                                    | "pilihan-ganda"
-                                    | "esai"
-                                    | "numerik",
-                                })
-                              }
-                              className="w-full px-3 py-1.5 rounded-lg bg-surface-container-low text-xs"
-                            >
-                              <option value="pilihan-ganda">Pilihan Ganda</option>
-                              <option value="numerik">Numerik</option>
-                              <option value="esai">Esai</option>
-                            </select>
-                          </div>
-                          <div>
-                            <label className="block text-[11px] font-bold text-on-surface-variant mb-1">
-                              Bobot Poin
-                            </label>
-                            <input
-                              type="number"
-                              min={1}
-                              value={q.points}
-                              onChange={(e) =>
-                                updateQuestion(q.id, {
-                                  points: Number(e.target.value) || 0,
-                                })
-                              }
-                              className="w-full px-3 py-1.5 rounded-lg bg-surface-container-low text-xs"
-                            />
-                          </div>
-                        </div>
-
-                        <div>
-                          <label className="block text-[11px] font-bold text-on-surface-variant mb-1">
-                            Pertanyaan
-                          </label>
-                          <textarea
-                            rows={2}
-                            value={q.prompt}
-                            onChange={(e) =>
-                              updateQuestion(q.id, { prompt: e.target.value })
-                            }
-                            className="w-full px-3 py-2 rounded-lg bg-surface-container-low text-xs"
-                          />
-                        </div>
-
-                        {(q.type ?? "pilihan-ganda") === "pilihan-ganda" ? (
-                          <div className="space-y-2">
-                            <div className="text-[11px] font-bold text-on-surface-variant">
-                              Opsi Jawaban &amp; Kunci (Pilih Radio Kunci Jawaban)
-                            </div>
-                            {q.options.map((opt) => (
-                              <div
-                                key={opt.id}
-                                className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center"
-                              >
-                                <label className="sm:col-span-1 flex items-center gap-1 text-xs font-bold text-primary cursor-pointer">
-                                  <input
-                                    type="radio"
-                                    name={`correct-${q.id}`}
-                                    checked={q.correctOption === opt.id}
-                                    onChange={() =>
-                                      updateQuestion(q.id, {
-                                        correctOption: opt.id,
-                                      })
-                                    }
-                                    className="accent-secondary"
-                                  />
-                                  {opt.id}
-                                </label>
-                                <input
-                                  type="text"
-                                  value={opt.title}
-                                  onChange={(e) =>
-                                    updateOption(q.id, opt.id, "title", e.target.value)
-                                  }
-                                  placeholder={`Judul Opsi ${opt.id}`}
-                                  className="sm:col-span-5 px-2.5 py-1.5 rounded-lg bg-surface-container-low text-xs"
-                                />
-                                <input
-                                  type="text"
-                                  value={opt.desc}
-                                  onChange={(e) =>
-                                    updateOption(q.id, opt.id, "desc", e.target.value)
-                                  }
-                                  placeholder="Keterangan opsi"
-                                  className="sm:col-span-6 px-2.5 py-1.5 rounded-lg bg-surface-container-low text-xs"
-                                />
-                              </div>
-                            ))}
-                          </div>
-                        ) : q.type === "numerik" ? (
-                          <div>
-                            <label className="block text-[11px] font-bold text-on-surface-variant mb-1">
-                              Kunci Jawaban Numerik
-                            </label>
-                            <input
-                              type="text"
-                              value={q.correctOption}
-                              onChange={(e) =>
-                                updateQuestion(q.id, {
-                                  correctOption: e.target.value,
-                                })
-                              }
-                              placeholder="Contoh: 42"
-                              className="w-full px-3 py-1.5 rounded-lg bg-surface-container-low text-xs font-mono"
-                            />
-                          </div>
-                        ) : (
-                          <div className="text-xs text-on-surface-variant italic">
-                            Soal esai dinilai secara manual oleh Guru / Dosen.
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-
-          {/* Exam Settings */}
-          <aside className="lg:col-span-4 bg-surface-container-lowest rounded-xl p-6 shadow-sm border border-outline-variant/20 space-y-4">
-            <h2 className="font-headline-sm text-primary font-bold">
-              Pengaturan Ujian
-            </h2>
-            <div>
-              <label className="block font-label-md text-on-surface-variant mb-1">
-                Judul Ujian
-              </label>
-              <input
-                type="text"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                className="w-full px-3.5 py-2 rounded-lg bg-surface-container-low text-sm focus:outline-none focus:ring-2 focus:ring-secondary"
-              />
-            </div>
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="block font-label-md text-on-surface-variant">
-                  Jenjang Pendidikan
-                </label>
-                {profile.institution && (
-                  <span className="text-[10px] text-secondary font-semibold bg-secondary-fixed/50 px-1.5 py-0.5 rounded">
-                    Otomatis: {detectInstitutionLevel(profile.institution)}
-                  </span>
-                )}
-              </div>
-              <select
-                value={level}
-                onChange={(e) => {
-                  userEditedLevelRef.current = true;
-                  setLevel(e.target.value);
-                }}
-                className="w-full px-3.5 py-2 rounded-lg bg-surface-container-low text-sm font-semibold"
-              >
-                <option value="SMP">SMP (Sekolah Menengah Pertama / MTs)</option>
-                <option value="SMA / SMU">SMA / SMU (Sekolah Menengah Atas / MA)</option>
-                <option value="SMK">SMK (Sekolah Menengah Kejuruan / MAK)</option>
-                <option value="Perguruan Tinggi">Perguruan Tinggi (Diploma / S1 / S2)</option>
-                <option value="SMP, SMU/SMK & S1">Semua Jenjang (Lintas Institusi)</option>
-              </select>
-              {profile.institution && (
-                <p className="text-[11px] text-on-surface-variant mt-1">
-                  Disesuaikan otomatis dengan instansi Anda: <strong>{profile.institution}</strong>
-                </p>
-              )}
-            </div>
-
-            {/* Semester Selection via Radio Buttons */}
-            <div>
-              <label className="block font-label-md text-on-surface-variant mb-1.5 font-semibold">
-                Pilihan Semester
-              </label>
-              <div className="space-y-1.5">
-                {[
-                  {
-                    val: "Semester 1 (Ganjil)",
-                    title: "Semester 1 (Ganjil / Gasal)",
-                    desc: "Periode Juli — Desember",
-                  },
-                  {
-                    val: "Semester 2 (Genap)",
-                    title: "Semester 2 (Genap)",
-                    desc: "Periode Januari — Juni",
-                  },
-                  {
-                    val: "Semester Pendek / Antara",
-                    title: "Semester Pendek / Antara",
-                    desc: "Periode Remedial / Pengayaan",
-                  },
-                ].map((item) => {
-                  const isSelected = semester === item.val;
-                  return (
-                    <label
-                      key={item.val}
-                      className={`flex items-start gap-2.5 p-2.5 rounded-lg border text-xs cursor-pointer transition-all ${
-                        isSelected
-                          ? "border-secondary bg-secondary-fixed/20 text-on-surface ring-1 ring-secondary"
-                          : "border-outline-variant/30 bg-surface-container-low hover:bg-surface-container text-on-surface-variant"
-                      }`}
-                    >
-                      <input
-                        type="radio"
-                        name="semester-radio-group"
-                        value={item.val}
-                        checked={isSelected}
-                        onChange={(e) => setSemester(e.target.value)}
-                        className="mt-0.5 w-4 h-4 accent-secondary text-secondary"
-                      />
-                      <div className="flex-1 min-w-0">
-                        <div className={`font-semibold ${isSelected ? "text-primary" : "text-on-surface"}`}>
-                          {item.title}
-                        </div>
-                        <div className="text-[11px] text-on-surface-variant mt-0.5">
-                          {item.desc}
-                        </div>
-                      </div>
-                    </label>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Kelas / Tingkat Selection via Dynamic Radio Buttons */}
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label className="block font-label-md text-on-surface-variant font-semibold">
-                  Tingkat / Kelas
-                </label>
-                <span className="text-[10px] text-secondary font-semibold bg-secondary-fixed/40 px-1.5 py-0.5 rounded">
-                  Jenjang: {level}
-                </span>
-              </div>
-              <div className="space-y-1.5">
-                {classOptions.map((opt) => {
-                  const isSelected = !isCustomClass && className === opt.value;
-                  return (
-                    <label
-                      key={opt.value}
-                      className={`flex items-center gap-2.5 px-3 py-2 rounded-lg border text-xs cursor-pointer transition-all ${
-                        isSelected
-                          ? "border-secondary bg-secondary-fixed/20 text-on-surface font-semibold ring-1 ring-secondary"
-                          : "border-outline-variant/30 bg-surface-container-low hover:bg-surface-container text-on-surface-variant"
-                      }`}
-                    >
-                      <input
-                        type="radio"
-                        name="class-radio-group"
-                        value={opt.value}
-                        checked={isSelected}
-                        onChange={() => {
-                          setIsCustomClass(false);
-                          setClassName(opt.value);
-                        }}
-                        className="w-4 h-4 accent-secondary text-secondary"
-                      />
-                      <span className={isSelected ? "text-primary font-bold" : "text-on-surface"}>
-                        {opt.label}
-                      </span>
-                    </label>
-                  );
-                })}
-
-                {/* Custom Class Option */}
-                <label
-                  className={`flex items-center gap-2.5 px-3 py-2 rounded-lg border text-xs cursor-pointer transition-all ${
-                    isCustomClass
-                      ? "border-secondary bg-secondary-fixed/20 text-on-surface font-semibold ring-1 ring-secondary"
-                      : "border-outline-variant/30 bg-surface-container-low hover:bg-surface-container text-on-surface-variant"
+        {/* 4-Step Interactive Stepper Bar */}
+        <nav aria-label="Alur pembuatan ujian" className="bg-surface-container-lowest rounded-2xl p-2.5 sm:p-3 border border-outline-variant/20 shadow-sm">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+            {[
+              {
+                step: 1 as const,
+                title: "1. Identitas & Kelas",
+                desc: "Judul, Mapel, Semester",
+                icon: "📝",
+              },
+              {
+                step: 2 as const,
+                title: "2. Sesi & Keamanan",
+                desc: "Durasi, Token, Proctoring",
+                icon: "⏱️",
+              },
+              {
+                step: 3 as const,
+                title: `3. Butir Soal (${questions.length})`,
+                desc: `${totalPoints} Poin Total`,
+                icon: "📚",
+              },
+              {
+                step: 4 as const,
+                title: "4. Verifikasi & Terbitkan",
+                desc: allChecksReady ? "Siap Terbit ✨" : "Periksa Kelengkapan",
+                icon: "🚀",
+              },
+            ].map((item) => {
+              const isActive = currentStep === item.step;
+              const isPassed = currentStep > item.step;
+              return (
+                <button
+                  key={item.step}
+                  type="button"
+                  onClick={() => setCurrentStep(item.step)}
+                  className={`text-left p-3 rounded-xl transition-all border ${
+                    isActive
+                      ? "bg-secondary-fixed/20 border-secondary ring-2 ring-secondary/30 shadow-sm"
+                      : isPassed
+                      ? "bg-surface-container-low border-secondary/30 hover:bg-surface-container"
+                      : "bg-surface-container-lowest border-outline-variant/20 hover:bg-surface-container-low"
                   }`}
                 >
-                  <input
-                    type="radio"
-                    name="class-radio-group"
-                    checked={isCustomClass}
-                    onChange={() => setIsCustomClass(true)}
-                    className="w-4 h-4 accent-secondary text-secondary"
-                  />
-                  <span className={isCustomClass ? "text-primary font-bold" : "text-on-surface"}>
-                    Kustom Rombel Spesifik...
-                  </span>
-                </label>
-
-                {isCustomClass && (
-                  <div className="pt-1">
-                    <input
-                      type="text"
-                      value={className}
-                      onChange={(e) => setClassName(e.target.value)}
-                      placeholder="Contoh: VII-A, XII MIPA 1, TI-2024-B"
-                      className="w-full px-3 py-2 rounded-lg bg-surface-container-low text-xs border border-secondary focus:outline-none focus:ring-2 focus:ring-secondary text-on-surface font-semibold"
-                      autoFocus
-                    />
-                    <p className="text-[10px] text-on-surface-variant mt-1">
-                      Tuliskan nama kelas atau rombel spesifik untuk ujian ini.
-                    </p>
+                  <div className="flex items-center justify-between">
+                    <span className="text-base">{item.icon}</span>
+                    <span
+                      className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                        isActive
+                          ? "bg-secondary text-on-secondary"
+                          : isPassed
+                          ? "bg-tertiary-fixed text-on-tertiary-fixed"
+                          : "bg-surface-container text-on-surface-variant"
+                      }`}
+                    >
+                      {isPassed ? "✓ Selesai" : `Langkah ${item.step}`}
+                    </span>
                   </div>
-                )}
-              </div>
+                  <div
+                    className={`font-semibold text-xs mt-1.5 ${
+                      isActive ? "text-primary font-bold" : "text-on-surface"
+                    }`}
+                  >
+                    {item.title}
+                  </div>
+                  <div className="text-[11px] text-on-surface-variant truncate">
+                    {item.desc}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+
+        {/* STEP 1: IDENTITAS UJIAN & SASARAN KELAS */}
+        {currentStep === 1 && (
+          <section className="bg-surface-container-lowest rounded-2xl p-6 sm:p-8 shadow-sm border border-outline-variant/20 space-y-6">
+            <div className="border-b border-outline-variant/20 pb-4">
+              <span className="text-xs font-bold text-secondary uppercase tracking-wider">
+                Langkah 1 dari 4
+              </span>
+              <h2 className="font-headline-sm text-primary font-bold text-lg sm:text-xl">
+                Identitas Ujian &amp; Sasaran Siswa
+              </h2>
+              <p className="text-xs sm:text-sm text-on-surface-variant">
+                Tentukan informasi dasar ujian, jenjang, semester, dan rombongan belajar yang berhak mengikuti asesmen.
+              </p>
             </div>
 
-            {/* Mata Pelajaran Selection + Add New Subject Modal */}
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label className="block font-label-md text-on-surface-variant font-semibold">
-                  Mata Pelajaran
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {/* Judul Ujian */}
+              <div className="md:col-span-2">
+                <label className="block font-label-md text-on-surface-variant mb-1 font-semibold text-xs sm:text-sm">
+                  Judul Ujian <span className="text-error">*</span>
                 </label>
-                <button
-                  type="button"
-                  onClick={handleOpenNewSubjectModal}
-                  className="inline-flex items-center gap-1 text-[11px] font-bold text-secondary hover:text-primary transition-colors underline"
-                >
-                  + Tambah Mapel Baru
-                </button>
+                <input
+                  type="text"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="Contoh: Asesmen Sumatif Matematika & Logika Digital"
+                  className="w-full px-4 py-2.5 rounded-xl bg-surface-container-low text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-secondary border border-outline-variant/30"
+                />
+                <p className="text-[11px] text-on-surface-variant mt-1">
+                  Judul ini akan menjadi nama utama pada kartu ujian di dasbor siswa.
+                </p>
               </div>
 
-              {/* Subject dropdown selector */}
-              <div className="space-y-2">
+              {/* Jenjang Pendidikan */}
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block font-label-md text-on-surface-variant font-semibold text-xs sm:text-sm">
+                    Jenjang Pendidikan
+                  </label>
+                  {profile.institution && (
+                    <span className="text-[10px] text-secondary font-semibold bg-secondary-fixed/50 px-2 py-0.5 rounded-full">
+                      Otomatis: {detectInstitutionLevel(profile.institution)}
+                    </span>
+                  )}
+                </div>
                 <select
-                  value={subjects.some((s) => s.name === subject) ? subject : subject ? "__custom__" : ""}
+                  value={level}
                   onChange={(e) => {
-                    if (e.target.value === "__add_new__") {
-                      handleOpenNewSubjectModal();
-                    } else if (e.target.value !== "__custom__") {
-                      setSubject(e.target.value);
-                    }
+                    userEditedLevelRef.current = true;
+                    setLevel(e.target.value);
                   }}
-                  className="w-full px-3 py-2 rounded-lg bg-surface-container-low text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-secondary border border-outline-variant/30"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-surface-container-low text-xs sm:text-sm font-semibold border border-outline-variant/30 focus:outline-none focus:ring-2 focus:ring-secondary"
                 >
-                  <option value="">— Pilih dari Bank Mata Pelajaran —</option>
-                  {/* Relevant subjects for active level */}
-                  <optgroup label={`Relevan untuk ${level}`}>
-                    {subjects
-                      .filter((s) => s.level === level || s.level === "Semua" || !s.level)
-                      .map((s) => (
-                        <option key={s.id} value={s.name}>
-                          {s.name} {s.code ? `(${s.code})` : ""}
-                        </option>
-                      ))}
-                  </optgroup>
-                  {/* Other subjects */}
-                  <optgroup label="Jenjang Lainnya">
-                    {subjects
-                      .filter((s) => s.level !== level && s.level !== "Semua" && Boolean(s.level))
-                      .map((s) => (
-                        <option key={s.id} value={s.name}>
-                          {s.name} {s.code ? `(${s.code})` : ""} [{s.level}]
-                        </option>
-                      ))}
-                  </optgroup>
-                  <option value="__add_new__">+ Buat Mata Pelajaran Baru...</option>
+                  <option value="SMP">SMP (Sekolah Menengah Pertama / MTs)</option>
+                  <option value="SMA / SMU">SMA / SMU (Sekolah Menengah Atas / MA)</option>
+                  <option value="SMK">SMK (Sekolah Menengah Kejuruan / MAK)</option>
+                  <option value="Perguruan Tinggi">Perguruan Tinggi (Diploma / S1 / S2)</option>
+                  <option value="SMP, SMU/SMK & S1">Semua Jenjang (Lintas Institusi)</option>
                 </select>
+                {profile.institution && (
+                  <p className="text-[11px] text-on-surface-variant mt-1">
+                    Disesuaikan otomatis dengan instansi Anda: <strong>{profile.institution}</strong>
+                  </p>
+                )}
+              </div>
 
-                <div className="relative">
-                  <input
-                    type="text"
-                    value={subject}
-                    onChange={(e) => setSubject(e.target.value)}
-                    placeholder="Atau ketik nama mata pelajaran..."
-                    className="w-full px-3 py-2 rounded-lg bg-surface-container-low text-xs focus:outline-none focus:ring-2 focus:ring-secondary"
-                  />
-                  {subject && (
-                    <button
-                      type="button"
-                      onClick={() => setSubject("")}
-                      className="absolute right-2 top-2 text-[10px] text-on-surface-variant hover:text-error"
-                      title="Hapus"
-                    >
-                      ✕
-                    </button>
+              {/* Mata Pelajaran Selection + Add New Subject Modal */}
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block font-label-md text-on-surface-variant font-semibold text-xs sm:text-sm">
+                    Mata Pelajaran <span className="text-error">*</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleOpenNewSubjectModal}
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-secondary hover:text-primary transition-colors underline"
+                  >
+                    + Tambah Mapel Baru
+                  </button>
+                </div>
+
+                <div className="space-y-2">
+                  <select
+                    value={subjects.some((s) => s.name === subject) ? subject : subject ? "__custom__" : ""}
+                    onChange={(e) => {
+                      if (e.target.value === "__add_new__") {
+                        handleOpenNewSubjectModal();
+                      } else if (e.target.value !== "__custom__") {
+                        setSubject(e.target.value);
+                      }
+                    }}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-surface-container-low text-xs sm:text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-secondary border border-outline-variant/30"
+                  >
+                    <option value="">— Pilih dari Bank Mata Pelajaran —</option>
+                    <optgroup label={`Relevan untuk ${level}`}>
+                      {subjects
+                        .filter((s) => s.level === level || s.level === "Semua" || !s.level)
+                        .map((s) => (
+                          <option key={s.id} value={s.name}>
+                            {s.name} {s.code ? `(${s.code})` : ""}
+                          </option>
+                        ))}
+                    </optgroup>
+                    <optgroup label="Jenjang Lainnya">
+                      {subjects
+                        .filter((s) => s.level !== level && s.level !== "Semua" && Boolean(s.level))
+                        .map((s) => (
+                          <option key={s.id} value={s.name}>
+                            {s.name} {s.code ? `(${s.code})` : ""} [{s.level}]
+                          </option>
+                        ))}
+                    </optgroup>
+                    <option value="__add_new__">+ Buat Mata Pelajaran Baru...</option>
+                  </select>
+
+                  <div className="relative">
+                    <input
+                      type="text"
+                      value={subject}
+                      onChange={(e) => setSubject(e.target.value)}
+                      placeholder="Atau ketik nama mata pelajaran..."
+                      className="w-full px-3.5 py-2 rounded-xl bg-surface-container-low text-xs focus:outline-none focus:ring-2 focus:ring-secondary border border-outline-variant/20"
+                    />
+                    {subject && (
+                      <button
+                        type="button"
+                        onClick={() => setSubject("")}
+                        className="absolute right-3 top-2 text-[10px] text-on-surface-variant hover:text-error"
+                        title="Hapus"
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Semester Selection via Radio Buttons */}
+              <div>
+                <label className="block font-label-md text-on-surface-variant mb-1.5 font-semibold text-xs sm:text-sm">
+                  Pilihan Semester <span className="text-error">*</span>
+                </label>
+                <div className="space-y-2">
+                  {[
+                    {
+                      val: "Semester 1 (Ganjil)",
+                      title: "Semester 1 (Ganjil / Gasal)",
+                      desc: "Periode Juli — Desember",
+                    },
+                    {
+                      val: "Semester 2 (Genap)",
+                      title: "Semester 2 (Genap)",
+                      desc: "Periode Januari — Juni",
+                    },
+                    {
+                      val: "Semester Pendek / Antara",
+                      title: "Semester Pendek / Antara",
+                      desc: "Periode Remedial / Pengayaan",
+                    },
+                  ].map((item) => {
+                    const isSelected = semester === item.val;
+                    return (
+                      <label
+                        key={item.val}
+                        className={`flex items-start gap-3 p-3 rounded-xl border text-xs cursor-pointer transition-all ${
+                          isSelected
+                            ? "border-secondary bg-secondary-fixed/20 text-on-surface ring-2 ring-secondary/30 shadow-sm"
+                            : "border-outline-variant/30 bg-surface-container-low hover:bg-surface-container text-on-surface-variant"
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name="semester-radio-group"
+                          value={item.val}
+                          checked={isSelected}
+                          onChange={(e) => setSemester(e.target.value)}
+                          className="mt-0.5 w-4 h-4 accent-secondary text-secondary"
+                        />
+                        <div className="flex-1 min-w-0">
+                          <div className={`font-semibold ${isSelected ? "text-primary" : "text-on-surface"}`}>
+                            {item.title}
+                          </div>
+                          <div className="text-[11px] text-on-surface-variant mt-0.5">
+                            {item.desc}
+                          </div>
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Kelas / Tingkat Selection via Dynamic Radio Buttons */}
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block font-label-md text-on-surface-variant font-semibold text-xs sm:text-sm">
+                    Tingkat / Kelas <span className="text-error">*</span>
+                  </label>
+                  <span className="text-[10px] text-secondary font-semibold bg-secondary-fixed/40 px-2 py-0.5 rounded">
+                    Jenjang: {level}
+                  </span>
+                </div>
+                <div className="space-y-1.5">
+                  {classOptions.map((opt) => {
+                    const isSelected = !isCustomClass && className === opt.value;
+                    return (
+                      <label
+                        key={opt.value}
+                        className={`flex items-center gap-3 px-3 py-2.5 rounded-xl border text-xs cursor-pointer transition-all ${
+                          isSelected
+                            ? "border-secondary bg-secondary-fixed/20 text-on-surface font-semibold ring-2 ring-secondary/30 shadow-sm"
+                            : "border-outline-variant/30 bg-surface-container-low hover:bg-surface-container text-on-surface-variant"
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name="class-radio-group"
+                          value={opt.value}
+                          checked={isSelected}
+                          onChange={() => {
+                            setIsCustomClass(false);
+                            setClassName(opt.value);
+                          }}
+                          className="w-4 h-4 accent-secondary text-secondary"
+                        />
+                        <span className={isSelected ? "text-primary font-bold" : "text-on-surface"}>
+                          {opt.label}
+                        </span>
+                      </label>
+                    );
+                  })}
+
+                  {/* Custom Class Option */}
+                  <label
+                    className={`flex items-center gap-3 px-3 py-2.5 rounded-xl border text-xs cursor-pointer transition-all ${
+                      isCustomClass
+                        ? "border-secondary bg-secondary-fixed/20 text-on-surface font-semibold ring-2 ring-secondary/30 shadow-sm"
+                        : "border-outline-variant/30 bg-surface-container-low hover:bg-surface-container text-on-surface-variant"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="class-radio-group"
+                      checked={isCustomClass}
+                      onChange={() => setIsCustomClass(true)}
+                      className="w-4 h-4 accent-secondary text-secondary"
+                    />
+                    <span className={isCustomClass ? "text-primary font-bold" : "text-on-surface"}>
+                      Kustom Rombel Spesifik...
+                    </span>
+                  </label>
+
+                  {isCustomClass && (
+                    <div className="pt-1">
+                      <input
+                        type="text"
+                        value={className}
+                        onChange={(e) => setClassName(e.target.value)}
+                        placeholder="Contoh: VII-A, XII MIPA 1, TI-2024-B"
+                        className="w-full px-3.5 py-2 rounded-xl bg-surface-container-low text-xs border border-secondary focus:outline-none focus:ring-2 focus:ring-secondary text-on-surface font-semibold"
+                        autoFocus
+                      />
+                      <p className="text-[10px] text-on-surface-variant mt-1">
+                        Tuliskan nama kelas atau rombel spesifik untuk membedakan target ujian.
+                      </p>
+                    </div>
                   )}
                 </div>
               </div>
             </div>
-            <div>
-              <label className="block font-label-md text-on-surface-variant mb-1">
-                Durasi Total (Menit)
-              </label>
-              <input
-                type="number"
-                value={duration}
-                onChange={(e) => setDuration(Number(e.target.value))}
-                className="w-full px-3.5 py-2 rounded-lg bg-surface-container-low"
-              />
+
+            {/* Stepper Footer Action */}
+            <div className="flex items-center justify-end pt-4 border-t border-outline-variant/20">
+              <button
+                type="button"
+                onClick={() => setCurrentStep(2)}
+                className="px-6 py-2.5 rounded-xl bg-primary hover:bg-primary-container text-on-primary font-semibold text-xs sm:text-sm flex items-center gap-2 shadow-sm transition-colors"
+              >
+                Lanjut ke Langkah 2: Sesi &amp; Keamanan →
+              </button>
             </div>
-            <div>
-              <label className="block font-label-md text-on-surface-variant mb-1">
-                Kode Akses Peserta
-              </label>
-              <input
-                type="text"
-                value={accessCode}
-                onChange={(e) => setAccessCode(e.target.value)}
-                className="w-full px-3.5 py-2 rounded-lg bg-surface-container-low font-mono"
-              />
-            </div>
-            <div>
-              <label className="block font-label-md text-on-surface-variant mb-1">
-                Jadwal Mulai (Opsional)
-              </label>
-              <input
-                type="datetime-local"
-                value={startsAt}
-                onChange={(e) => setStartsAt(e.target.value)}
-                className="w-full px-3.5 py-2 rounded-lg bg-surface-container-low text-xs"
-              />
-            </div>
-            <div>
-              <label className="block font-label-md text-on-surface-variant mb-1">
-                Batas Akhir Jadwal (Opsional)
-              </label>
-              <input
-                type="datetime-local"
-                value={endsAt}
-                onChange={(e) => setEndsAt(e.target.value)}
-                className="w-full px-3.5 py-2 rounded-lg bg-surface-container-low text-xs"
-              />
-            </div>
-            <label className="flex items-center justify-between p-3 rounded-lg bg-surface-container-low cursor-pointer">
-              <span className="text-sm font-semibold">
-                Aktifkan AI Proctoring
+          </section>
+        )}
+
+        {/* STEP 2: PENGATURAN SESI & KEAMANAN */}
+        {currentStep === 2 && (
+          <section className="bg-surface-container-lowest rounded-2xl p-6 sm:p-8 shadow-sm border border-outline-variant/20 space-y-6">
+            <div className="border-b border-outline-variant/20 pb-4">
+              <span className="text-xs font-bold text-secondary uppercase tracking-wider">
+                Langkah 2 dari 4
               </span>
-              <input
-                type="checkbox"
-                checked={proctoring}
-                onChange={(e) => setProctoring(e.target.checked)}
-                className="w-4 h-4 accent-secondary"
-              />
-            </label>
-            <label className="flex items-center justify-between p-3 rounded-lg bg-surface-container-low cursor-pointer">
-              <span className="text-sm font-semibold">
-                Acak Urutan Soal &amp; Opsi
+              <h2 className="font-headline-sm text-primary font-bold text-lg sm:text-xl">
+                Pengaturan Sesi, Waktu &amp; Keamanan Ujian
+              </h2>
+              <p className="text-xs sm:text-sm text-on-surface-variant">
+                Atur durasi pengerjaan, kode akses (token ujian), rentang jadwal, dan fitur anti-curang berbasis AI.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {/* Durasi Pengerjaan */}
+              <div className="space-y-3">
+                <label className="block font-label-md text-on-surface-variant font-semibold text-xs sm:text-sm">
+                  Durasi Pengerjaan (Menit) <span className="text-error">*</span>
+                </label>
+                <div className="flex items-center gap-2">
+                  {[45, 60, 90, 120].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setDuration(preset)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
+                        duration === preset
+                          ? "bg-secondary text-on-secondary border-secondary shadow-sm"
+                          : "bg-surface-container-low border-outline-variant/30 text-on-surface-variant hover:bg-surface-container"
+                      }`}
+                    >
+                      {preset} m
+                    </button>
+                  ))}
+                </div>
+                <input
+                  type="number"
+                  min={5}
+                  max={360}
+                  value={duration}
+                  onChange={(e) => setDuration(Number(e.target.value))}
+                  className="w-full px-4 py-2.5 rounded-xl bg-surface-container-low text-sm font-semibold border border-outline-variant/30 focus:outline-none focus:ring-2 focus:ring-secondary"
+                />
+                <p className="text-[11px] text-on-surface-variant">
+                  Timer hitung mundur otomatis akan aktif saat siswa mulai mengerjakan soal.
+                </p>
+              </div>
+
+              {/* Kode Akses Peserta (Token) */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <label className="block font-label-md text-on-surface-variant font-semibold text-xs sm:text-sm">
+                    Kode Akses Peserta (Token Ujian) <span className="text-error">*</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={generateRandomToken}
+                    className="text-[11px] font-bold text-secondary hover:text-primary transition-colors underline"
+                  >
+                    🎲 Acak Token Baru
+                  </button>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={accessCode}
+                    onChange={(e) => setAccessCode(e.target.value.toUpperCase())}
+                    placeholder="Contoh: SMPN1-2026"
+                    className="flex-1 px-4 py-2.5 rounded-xl bg-surface-container-low text-sm font-mono font-bold tracking-wider border border-outline-variant/30 focus:outline-none focus:ring-2 focus:ring-secondary text-primary"
+                  />
+                </div>
+                <p className="text-[11px] text-on-surface-variant">
+                  Bagikan token ini ke siswa di ruang ujian saat sesi akan dimulai untuk membuka soal.
+                </p>
+              </div>
+
+              {/* Jadwal Mulai & Selesai */}
+              <div>
+                <label className="block font-label-md text-on-surface-variant mb-1 font-semibold text-xs sm:text-sm">
+                  Jadwal Mulai Ujian (Opsional)
+                </label>
+                <input
+                  type="datetime-local"
+                  value={startsAt}
+                  onChange={(e) => setStartsAt(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-surface-container-low text-xs sm:text-sm border border-outline-variant/30 focus:outline-none focus:ring-2 focus:ring-secondary"
+                />
+                <p className="text-[11px] text-on-surface-variant mt-1">
+                  Siswa tidak dapat mengakses soal sebelum waktu ini tiba.
+                </p>
+              </div>
+
+              <div>
+                <label className="block font-label-md text-on-surface-variant mb-1 font-semibold text-xs sm:text-sm">
+                  Batas Akhir Jadwal (Opsional)
+                </label>
+                <input
+                  type="datetime-local"
+                  value={endsAt}
+                  onChange={(e) => setEndsAt(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-surface-container-low text-xs sm:text-sm border border-outline-variant/30 focus:outline-none focus:ring-2 focus:ring-secondary"
+                />
+                <p className="text-[11px] text-on-surface-variant mt-1">
+                  Pintu masuk ruang ujian ditutup setelah waktu ini berlalu.
+                </p>
+              </div>
+
+              {/* Keamanan & AI Proctoring */}
+              <div className="md:col-span-2 space-y-3 pt-2">
+                <h3 className="font-semibold text-xs sm:text-sm text-primary">
+                  Pengawasan Integritas &amp; Pencegahan Kecurangan
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="flex items-start gap-3 p-3.5 rounded-xl bg-surface-container-low border border-outline-variant/30 cursor-pointer hover:bg-surface-container transition-colors">
+                    <input
+                      type="checkbox"
+                      checked={proctoring}
+                      onChange={(e) => setProctoring(e.target.checked)}
+                      className="mt-0.5 w-4 h-4 accent-secondary text-secondary"
+                    />
+                    <div>
+                      <div className="text-xs sm:text-sm font-semibold text-primary">
+                        Aktifkan AI Proctoring
+                      </div>
+                      <div className="text-[11px] text-on-surface-variant mt-0.5">
+                        Mendeteksi tatapan ke luar layar, pergantian tab browser, dan suara sekunder saat ujian berlangsung.
+                      </div>
+                    </div>
+                  </label>
+
+                  <label className="flex items-start gap-3 p-3.5 rounded-xl bg-surface-container-low border border-outline-variant/30 cursor-pointer hover:bg-surface-container transition-colors">
+                    <input
+                      type="checkbox"
+                      checked={randomize}
+                      onChange={(e) => setRandomize(e.target.checked)}
+                      className="mt-0.5 w-4 h-4 accent-secondary text-secondary"
+                    />
+                    <div>
+                      <div className="text-xs sm:text-sm font-semibold text-primary">
+                        Acak Urutan Soal &amp; Opsi Jawaban
+                      </div>
+                      <div className="text-[11px] text-on-surface-variant mt-0.5">
+                        Mencegah siswa saling mencocokkan nomor soal atau nomor opsi jawaban pada bangku berdekatan.
+                      </div>
+                    </div>
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            {/* Stepper Footer Action */}
+            <div className="flex items-center justify-between pt-4 border-t border-outline-variant/20">
+              <button
+                type="button"
+                onClick={() => setCurrentStep(1)}
+                className="px-5 py-2.5 rounded-xl bg-surface-container hover:bg-surface-container-high font-semibold text-xs sm:text-sm text-primary transition-colors"
+              >
+                ← Kembali ke Langkah 1
+              </button>
+              <button
+                type="button"
+                onClick={() => setCurrentStep(3)}
+                className="px-6 py-2.5 rounded-xl bg-primary hover:bg-primary-container text-on-primary font-semibold text-xs sm:text-sm flex items-center gap-2 shadow-sm transition-colors"
+              >
+                Lanjut ke Langkah 3: Susun Butir Soal →
+              </button>
+            </div>
+          </section>
+        )}
+
+        {/* STEP 3: PENYUSUNAN BUTIR SOAL */}
+        {currentStep === 3 && (
+          <section className="bg-surface-container-lowest rounded-2xl p-6 sm:p-8 shadow-sm border border-outline-variant/20 space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant/20 pb-4">
+              <div>
+                <span className="text-xs font-bold text-secondary uppercase tracking-wider">
+                  Langkah 3 dari 4
+                </span>
+                <h2 className="font-headline-sm text-primary font-bold text-lg sm:text-xl">
+                  Penyusunan Butir Soal ({questions.length} Butir)
+                </h2>
+                <p className="text-xs sm:text-sm text-on-surface-variant">
+                  Total Nilai: <strong className="text-primary">{totalPoints} Poin</strong> • Buat soal langsung atau impor dari berkas QTI 2.1.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <label className="px-3.5 py-2 rounded-xl bg-surface-container hover:bg-surface-container-high text-primary text-xs font-bold cursor-pointer transition-colors border border-outline-variant/30 flex items-center gap-1.5">
+                  📥 Impor QTI 2.1 (XML/JSON)
+                  <input
+                    type="file"
+                    accept=".xml,.json,application/xml,text/xml,application/json"
+                    onChange={handleImportQti}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+            </div>
+
+            {/* Fast Question Creator Bar */}
+            <div className="p-4 rounded-xl bg-surface-container-low border border-outline-variant/30 space-y-3">
+              <span className="text-xs font-bold text-primary block">
+                + Tambah Butir Soal Baru
               </span>
-              <input
-                type="checkbox"
-                checked={randomize}
-                onChange={(e) => setRandomize(e.target.checked)}
-                className="w-4 h-4 accent-secondary"
-              />
-            </label>
-          </aside>
-        </div>
+              <div className="flex flex-wrap gap-2">
+                <select
+                  value={newType}
+                  onChange={(e) =>
+                    setNewType(
+                      e.target.value as "pilihan-ganda" | "esai" | "numerik"
+                    )
+                  }
+                  className="px-3 py-2 rounded-lg bg-surface-container-lowest text-xs font-semibold border border-outline-variant/30"
+                >
+                  <option value="pilihan-ganda">Pilihan Ganda (Otomatis)</option>
+                  <option value="numerik">Numerik (Angka Pasti)</option>
+                  <option value="esai">Esai (Koreksi Guru)</option>
+                </select>
+                <input
+                  ref={newPromptRef}
+                  type="text"
+                  value={newPrompt}
+                  onChange={(e) => {
+                    setNewPrompt(e.target.value);
+                    if (validationError) setValidationError(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleAddQuestion();
+                    }
+                  }}
+                  placeholder="Ketik pertanyaan soal di sini lalu tekan Enter..."
+                  className="flex-1 min-w-[240px] px-3.5 py-2 rounded-lg bg-surface-container-lowest text-xs sm:text-sm border border-outline-variant/30 focus:outline-none focus:ring-2 focus:ring-secondary"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddQuestion}
+                  className="px-4 py-2 rounded-lg bg-secondary hover:bg-secondary/90 text-on-secondary text-xs font-bold transition-colors shadow-sm"
+                >
+                  + Tambah Soal
+                </button>
+              </div>
+            </div>
+
+            {/* Question List Cards */}
+            <div className="space-y-4">
+              {questions.length === 0 ? (
+                <div className="p-8 text-center rounded-xl border border-dashed border-outline-variant/40 text-on-surface-variant">
+                  <p className="text-sm font-semibold">Belum ada butir soal pada ujian ini.</p>
+                  <p className="text-xs mt-1">Gunakan formulir di atas atau impor berkas QTI 2.1 untuk menambahkan soal.</p>
+                </div>
+              ) : (
+                questions.map((q, idx) => {
+                  const isEditing = editingId === q.id;
+                  return (
+                    <div
+                      key={q.id}
+                      draggable
+                      onDragStart={() => setDragIdx(idx)}
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={() => handleDropQuestion(idx)}
+                      className={`p-4 rounded-xl border transition-all ${
+                        isEditing
+                          ? "border-secondary bg-surface-container-lowest ring-2 ring-secondary/20 shadow-sm"
+                          : "border-outline-variant/20 bg-surface-container-low hover:bg-surface-container"
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="w-6 h-6 rounded-full bg-secondary-fixed text-on-secondary-fixed text-xs font-bold flex items-center justify-center">
+                            {idx + 1}
+                          </span>
+                          <span className="text-xs font-bold text-primary uppercase">
+                            {q.type === "pilihan-ganda"
+                              ? "Pilihan Ganda"
+                              : q.type === "numerik"
+                              ? "Numerik"
+                              : "Esai"}
+                          </span>
+                          <span className="text-[11px] text-on-surface-variant bg-surface-container-lowest px-2 py-0.5 rounded border border-outline-variant/20 font-mono">
+                            {q.points} Poin
+                          </span>
+                          {q.correctOption && (
+                            <span className="text-[11px] font-bold text-tertiary bg-tertiary-fixed/40 px-2 py-0.5 rounded">
+                              Kunci: {q.correctOption}
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Question Action Controls */}
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => moveUp(idx)}
+                            disabled={idx === 0}
+                            className="p-1 rounded text-xs text-on-surface-variant hover:bg-surface-container-high disabled:opacity-30"
+                            title="Pindah ke Atas"
+                          >
+                            ↑
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => moveDown(idx)}
+                            disabled={idx === questions.length - 1}
+                            className="p-1 rounded text-xs text-on-surface-variant hover:bg-surface-container-high disabled:opacity-30"
+                            title="Pindah ke Bawah"
+                          >
+                            ↓
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => duplicateQuestion(q)}
+                            className="px-2 py-1 rounded text-[11px] font-semibold text-primary hover:bg-surface-container-high"
+                            title="Duplikat Soal"
+                          >
+                            Salin
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingId(isEditing ? null : q.id)}
+                            className="px-2.5 py-1 rounded text-[11px] font-semibold bg-surface-container hover:bg-surface-container-high text-primary"
+                          >
+                            {isEditing ? "Tutup Editor" : "Edit Soal"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => deleteQuestion(q.id)}
+                            className="px-2 py-1 rounded text-[11px] font-semibold text-error hover:bg-error-container"
+                            title="Hapus Soal"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      </div>
+
+                      <p className="text-xs sm:text-sm font-medium text-primary mt-2">
+                        {q.prompt}
+                      </p>
+
+                      {/* Detail Editor saat mode edit aktif */}
+                      {isEditing && (
+                        <div className="mt-4 pt-4 border-t border-outline-variant/20 space-y-3">
+                          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                            <div className="sm:col-span-3">
+                              <label className="block text-[11px] font-bold text-on-surface-variant mb-1">
+                                Teks Pertanyaan
+                              </label>
+                              <input
+                                type="text"
+                                value={q.prompt}
+                                onChange={(e) =>
+                                  updateQuestion(q.id, { prompt: e.target.value })
+                                }
+                                className="w-full px-3 py-1.5 rounded-lg bg-surface-container-low text-xs border border-outline-variant/30"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-bold text-on-surface-variant mb-1">
+                                Bobot Poin
+                              </label>
+                              <input
+                                type="number"
+                                min={1}
+                                max={100}
+                                value={q.points}
+                                onChange={(e) =>
+                                  updateQuestion(q.id, {
+                                    points: Number(e.target.value),
+                                  })
+                                }
+                                className="w-full px-3 py-1.5 rounded-lg bg-surface-container-low text-xs border border-outline-variant/30"
+                              />
+                            </div>
+                          </div>
+
+                          {q.type === "pilihan-ganda" ? (
+                            <div className="space-y-2">
+                              <div className="flex items-center justify-between">
+                                <label className="block text-[11px] font-bold text-on-surface-variant">
+                                  Pilihan Jawaban &amp; Kunci Benar (Klik radio untuk menandai kunci)
+                                </label>
+                              </div>
+                              {q.options.map((opt) => (
+                                <div
+                                  key={opt.id}
+                                  className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center"
+                                >
+                                  <label className="sm:col-span-2 flex items-center gap-1.5 text-xs font-bold text-primary cursor-pointer">
+                                    <input
+                                      type="radio"
+                                      name={`correct-${q.id}`}
+                                      checked={q.correctOption === opt.id}
+                                      onChange={() =>
+                                        updateQuestion(q.id, { correctOption: opt.id })
+                                      }
+                                      className="accent-secondary"
+                                    />
+                                    Opsi {opt.id} {q.correctOption === opt.id ? "(Kunci)" : ""}
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={opt.title}
+                                    onChange={(e) =>
+                                      updateOption(q.id, opt.id, "title", e.target.value)
+                                    }
+                                    placeholder={`Jawaban Opsi ${opt.id}`}
+                                    className="sm:col-span-5 px-3 py-1.5 rounded-lg bg-surface-container-low text-xs border border-outline-variant/30"
+                                  />
+                                  <input
+                                    type="text"
+                                    value={opt.desc}
+                                    onChange={(e) =>
+                                      updateOption(q.id, opt.id, "desc", e.target.value)
+                                    }
+                                    placeholder="Penjelasan / Keterangan opsi (opsional)"
+                                    className="sm:col-span-5 px-3 py-1.5 rounded-lg bg-surface-container-low text-xs border border-outline-variant/30"
+                                  />
+                                </div>
+                              ))}
+                            </div>
+                          ) : q.type === "numerik" ? (
+                            <div>
+                              <label className="block text-[11px] font-bold text-on-surface-variant mb-1">
+                                Kunci Jawaban Numerik (Hanya Angka)
+                              </label>
+                              <input
+                                type="text"
+                                value={q.correctOption}
+                                onChange={(e) =>
+                                  updateQuestion(q.id, {
+                                    correctOption: e.target.value,
+                                  })
+                                }
+                                placeholder="Contoh: 42"
+                                className="w-full px-3 py-1.5 rounded-lg bg-surface-container-low text-xs font-mono border border-outline-variant/30"
+                              />
+                            </div>
+                          ) : (
+                            <div className="text-xs text-on-surface-variant italic p-2 rounded-lg bg-surface-container-lowest">
+                              ℹ️ Soal esai tidak memerlukan kunci otomatis, guru dapat menilai dan memberikan umpan balik pada halaman evaluasi jawaban siswa.
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {/* Stepper Footer Action */}
+            <div className="flex items-center justify-between pt-4 border-t border-outline-variant/20">
+              <button
+                type="button"
+                onClick={() => setCurrentStep(2)}
+                className="px-5 py-2.5 rounded-xl bg-surface-container hover:bg-surface-container-high font-semibold text-xs sm:text-sm text-primary transition-colors"
+              >
+                ← Kembali ke Langkah 2
+              </button>
+              <button
+                type="button"
+                onClick={() => setCurrentStep(4)}
+                className="px-6 py-2.5 rounded-xl bg-primary hover:bg-primary-container text-on-primary font-semibold text-xs sm:text-sm flex items-center gap-2 shadow-sm transition-colors"
+              >
+                Lanjut ke Langkah 4: Verifikasi &amp; Terbitkan →
+              </button>
+            </div>
+          </section>
+        )}
+
+        {/* STEP 4: VERIFIKASI & PUBLIKASI */}
+        {currentStep === 4 && (
+          <section className="bg-surface-container-lowest rounded-2xl p-6 sm:p-8 shadow-sm border border-outline-variant/20 space-y-6">
+            <div className="border-b border-outline-variant/20 pb-4">
+              <span className="text-xs font-bold text-secondary uppercase tracking-wider">
+                Langkah 4 dari 4
+              </span>
+              <h2 className="font-headline-sm text-primary font-bold text-lg sm:text-xl">
+                Verifikasi Kelayakan &amp; Publikasi Ujian
+              </h2>
+              <p className="text-xs sm:text-sm text-on-surface-variant">
+                Tinjau parameter dan tampilan kartu ujian sebelum diterbitkan ke seluruh peserta.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              {/* Checklist Kelayakan */}
+              <div className="lg:col-span-7 space-y-4">
+                <h3 className="font-semibold text-sm text-primary">
+                  Pemeriksaan Pra-Publikasi (Pre-flight Checklist)
+                </h3>
+                <div className="space-y-2">
+                  {preflightChecks.map((check) => (
+                    <div
+                      key={check.title}
+                      className={`flex items-center justify-between p-3.5 rounded-xl border transition-all ${
+                        check.ready
+                          ? "bg-surface-container-low border-secondary/20"
+                          : "bg-error-container/20 border-error/30"
+                      }`}
+                    >
+                      <div className="flex items-center gap-3">
+                        <span
+                          className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold ${
+                            check.ready
+                              ? "bg-secondary text-on-secondary"
+                              : "bg-error text-on-error"
+                          }`}
+                        >
+                          {check.ready ? "✓" : "!"}
+                        </span>
+                        <div>
+                          <div className="text-xs sm:text-sm font-semibold text-primary">
+                            {check.title}
+                          </div>
+                          <div className="text-[11px] text-on-surface-variant">
+                            {check.detail}
+                          </div>
+                        </div>
+                      </div>
+
+                      {!check.ready && (
+                        <button
+                          type="button"
+                          onClick={() => setCurrentStep(check.step)}
+                          className="text-xs font-bold text-error hover:underline"
+                        >
+                          Perbaiki →
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                <div className="p-4 rounded-xl bg-surface-container-low border border-outline-variant/30 space-y-2">
+                  <div className="flex items-center justify-between text-xs font-bold">
+                    <span>Status Kesiapan:</span>
+                    <span className={allChecksReady ? "text-secondary" : "text-error"}>
+                      {allChecksReady
+                        ? "Siap Diterbitkan ke Siswa ✨"
+                        : "Lengkapi data wajib di atas terlebih dahulu"}
+                    </span>
+                  </div>
+                  <div className="w-full h-2 rounded-full bg-surface-container-high overflow-hidden">
+                    <div
+                      className={`h-full transition-all ${
+                        allChecksReady ? "bg-secondary" : "bg-error"
+                      }`}
+                      style={{
+                        width: `${
+                          (preflightChecks.filter((c) => c.ready).length /
+                            preflightChecks.length) *
+                          100
+                        }%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Live Preview Card (Mirip tampilan di layar siswa) */}
+              <div className="lg:col-span-5 space-y-4">
+                <h3 className="font-semibold text-sm text-primary">
+                  Pratinjau Kartu di Layar Peserta
+                </h3>
+                <div className="p-5 rounded-2xl bg-surface-container-low border border-outline-variant/30 shadow-sm space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-bold uppercase tracking-wider bg-secondary-fixed text-on-secondary-fixed px-2 py-0.5 rounded">
+                      {level} • {className || "Semua Kelas"}
+                    </span>
+                    <span className="text-[10px] font-semibold text-secondary bg-secondary/10 px-2 py-0.5 rounded">
+                      {duration} Menit
+                    </span>
+                  </div>
+
+                  <h4 className="font-bold text-sm text-primary leading-snug">
+                    {title || "Judul Ujian Belum Ditentukan"}
+                  </h4>
+
+                  <div className="text-[11px] text-on-surface-variant space-y-1">
+                    <div>Mata Pelajaran: <strong>{subject || "—"}</strong></div>
+                    <div>Semester: <strong>{semester}</strong></div>
+                    <div>Jumlah Soal: <strong>{questions.length} Butir ({totalPoints} Poin)</strong></div>
+                    <div>Kode Akses: <code className="font-mono font-bold bg-surface-container-highest px-1.5 py-0.5 rounded text-primary">{accessCode}</code></div>
+                  </div>
+
+                  <div className="pt-2 border-t border-outline-variant/20 flex items-center justify-between">
+                    <span className="text-[10px] text-on-surface-variant">
+                      AI Proctoring: {proctoring ? "Aktif 🛡️" : "Nonaktif"}
+                    </span>
+                    <span className="text-[10px] text-secondary font-bold">
+                      {randomize ? "Urutan Acak 🔀" : "Urutan Tetap"}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Tombol Eksekusi Terbitkan */}
+                <div className="space-y-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => saveExam("Published")}
+                    className="w-full py-3 rounded-xl bg-primary hover:bg-primary-container text-on-primary font-bold text-xs sm:text-sm shadow-md transition-all flex items-center justify-center gap-2"
+                  >
+                    Terbitkan Ujian Sekarang 🚀
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => saveExam("Draft")}
+                    className="w-full py-2.5 rounded-xl bg-surface-container hover:bg-surface-container-high text-primary font-semibold text-xs transition-colors"
+                  >
+                    Simpan Saja Sebagai Draft
+                  </button>
+                  <Link
+                    href={`/student/exam/${id}`}
+                    className="block text-center py-2 text-xs text-secondary hover:underline font-semibold"
+                  >
+                    Uji Coba Langsung di Layar Siswa →
+                  </Link>
+                </div>
+              </div>
+            </div>
+
+            {/* Stepper Footer Action */}
+            <div className="flex items-center justify-between pt-4 border-t border-outline-variant/20">
+              <button
+                type="button"
+                onClick={() => setCurrentStep(3)}
+                className="px-5 py-2.5 rounded-xl bg-surface-container hover:bg-surface-container-high font-semibold text-xs sm:text-sm text-primary transition-colors"
+              >
+                ← Kembali ke Langkah 3 (Butir Soal)
+              </button>
+            </div>
+          </section>
+        )}
       </div>
 
       {/* Dialog Modal: Form Penambahan Mata Pelajaran Baru */}
