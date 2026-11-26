@@ -11,6 +11,7 @@ import {
   addProctorLogToSupabase,
   fetchExamsFromSupabase,
 } from "@/lib/supabase/dbSync";
+import { matchExamToStudent } from "@/lib/schoolFilter";
 import { useExamStore } from "@/store/examStore";
 
 export function ExamRunner({ examId }: { examId?: string }) {
@@ -18,10 +19,16 @@ export function ExamRunner({ examId }: { examId?: string }) {
   const { exams, setExams, recordServerAttempt } = useExamStore();
   const { profile } = useAuthUser("M. Rayhan Al-Farisi", "Peserta Ujian");
 
+  const eligibleExams = exams.filter(
+    (e) => e.status === "Published" && matchExamToStudent(e, profile.institution)
+  );
+
   const exam =
     examId
       ? exams.find((e) => e.id === examId)
-      : exams.find((e) => e.status === "Published") ?? exams[0];
+      : eligibleExams[0] ?? exams.find((e) => e.status === "Published") ?? exams[0];
+
+  const isClassMatch = exam ? matchExamToStudent(exam, profile.institution) : true;
 
   const [sessionId] = useState(
     () => `stu-${Math.random().toString(36).slice(2, 8)}`
@@ -711,6 +718,17 @@ export function ExamRunner({ examId }: { examId?: string }) {
             >
               Tutup
             </button>
+          </div>
+        )}
+
+        {!isClassMatch && !profile.isDemo && (
+          <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-900 text-xs sm:text-sm font-semibold flex items-center gap-2 shadow-sm">
+            <span className="material-symbols-outlined text-[20px] text-amber-700">
+              info
+            </span>
+            <span>
+              Perhatian: Ujian ini dialokasikan khusus untuk <strong>{exam.className || "kelas lain"}</strong>, sedangkan Anda terdaftar di <strong>{profile.institution}</strong>. Pastikan Anda telah mendapat konfirmasi dari guru pengawas.
+            </span>
           </div>
         )}
 

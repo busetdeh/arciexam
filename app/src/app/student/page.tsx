@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { DashboardShell, type NavItem } from "@/components/DashboardShell";
 import { useAuthUser } from "@/hooks/useAuthUser";
-import { matchExamToSchool } from "@/lib/schoolFilter";
+import { matchExamToStudent } from "@/lib/schoolFilter";
 import {
   fetchAttemptsFromSupabase,
   fetchExamsFromSupabase,
@@ -41,9 +41,9 @@ export default function StudentDashboardPage() {
   }, [profile.id, profile.isDemo, setExams, setAttempts]);
 
   const publishedExams = exams.filter(
-    (e) => e.status === "Published" && matchExamToSchool(e, profile.institution)
+    (e) => e.status === "Published" && matchExamToStudent(e, profile.institution)
   );
-  const primaryExam = publishedExams[0] ?? exams[0];
+  const primaryExam = publishedExams[0] ?? null;
 
   async function handleSaveProfile(e: React.FormEvent) {
     e.preventDefault();
@@ -132,31 +132,44 @@ export default function StudentDashboardPage() {
             </div>
 
             <div className="space-y-3">
-              {publishedExams.map((exam) => (
-                <div
-                  key={exam.id}
-                  className="p-4 rounded-xl bg-surface-container-low flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                >
-                  <div>
-                    <span className="px-2 py-0.5 rounded bg-secondary-fixed text-on-secondary-fixed text-[11px] font-bold">
-                      {exam.scheduleLabel}
-                    </span>
-                    <h3 className="font-label-lg text-primary font-bold mt-1">
-                      {exam.title}
-                    </h3>
-                    <p className="font-body-sm text-on-surface-variant">
-                      {exam.questions.length} Soal • {exam.durationMinutes}{" "}
-                      Menit • {exam.level}
-                    </p>
-                  </div>
-                  <Link
-                    href={`/student/exam/${exam.id}`}
-                    className="px-4 py-2 rounded-lg bg-primary text-on-primary text-xs font-bold text-center shrink-0"
-                  >
-                    Masuk Ruang
-                  </Link>
+              {publishedExams.length === 0 ? (
+                <div className="p-6 rounded-xl bg-surface-container-low text-center text-on-surface-variant text-xs sm:text-sm">
+                  Belum ada ujian aktif yang dijadwalkan untuk kelas Anda saat ini.
                 </div>
-              ))}
+              ) : (
+                publishedExams.map((exam) => (
+                  <div
+                    key={exam.id}
+                    className="p-4 rounded-xl bg-surface-container-low flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="px-2 py-0.5 rounded bg-secondary-fixed text-on-secondary-fixed text-[11px] font-bold">
+                          {exam.scheduleLabel}
+                        </span>
+                        {exam.className && (
+                          <span className="px-2 py-0.5 rounded bg-primary-container text-on-primary-container text-[11px] font-bold">
+                            {exam.className}
+                          </span>
+                        )}
+                      </div>
+                      <h3 className="font-label-lg text-primary font-bold mt-1">
+                        {exam.title}
+                      </h3>
+                      <p className="font-body-sm text-on-surface-variant">
+                        {exam.questions.length} Soal • {exam.durationMinutes}{" "}
+                        Menit • {exam.level}
+                      </p>
+                    </div>
+                    <Link
+                      href={`/student/exam/${exam.id}`}
+                      className="px-4 py-2 rounded-lg bg-primary text-on-primary text-xs font-bold text-center shrink-0"
+                    >
+                      Masuk Ruang
+                    </Link>
+                  </div>
+                ))
+              )}
             </div>
           </section>
 
