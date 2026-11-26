@@ -430,6 +430,7 @@ export async function PATCH(req: NextRequest) {
       address?: string;
       contactEmail?: string;
       status?: "Aktif" | "Nonaktif";
+      plan_name?: string;
     };
 
     if (!body.id) {
@@ -471,7 +472,35 @@ export async function PATCH(req: NextRequest) {
       );
     }
 
-    return NextResponse.json({ institution: data });
+    let updatedPlan = body.plan_name?.trim();
+    if (updatedPlan) {
+      const invNumber = `INV-${new Date().getFullYear()}${String(
+        new Date().getMonth() + 1
+      ).padStart(2, "0")}-${Math.floor(1000 + Math.random() * 9000)}`;
+      await supabase.from("invoices").insert({
+        invoice_number: invNumber,
+        institution_id: data.id,
+        institution_name: data.name,
+        plan_name: updatedPlan,
+        period_label: updatedPlan.includes("Enterprise")
+          ? "Per Semester"
+          : "Per Bulan",
+        amount: updatedPlan.includes("Enterprise")
+          ? 7500000
+          : updatedPlan.includes("Pro")
+          ? 1750000
+          : 750000,
+        status: "Lunas",
+        payment_method: "Transfer Bank",
+      });
+    }
+
+    return NextResponse.json({
+      institution: {
+        ...data,
+        ...(updatedPlan ? { plan_name: updatedPlan } : {}),
+      },
+    });
   } catch {
     return NextResponse.json(
       { error: "Terjadi kesalahan server saat memperbarui sekolah" },

@@ -3,9 +3,14 @@
 import { Dialog, DialogPanel, DialogTitle } from "@headlessui/react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { getAdminNav, getAdminRoleLabel } from "@/app/admin/nav";
+import { getAdminNav, getAdminRoleLabel, isRootOwner } from "@/app/admin/nav";
 import { DashboardShell } from "@/components/DashboardShell";
 import { useAuthUser } from "@/hooks/useAuthUser";
+import {
+  matchAttemptToSchool,
+  matchExamToSchool,
+  matchUserToSchool,
+} from "@/lib/schoolFilter";
 import {
   type ParsedCsvUser,
   parseUsersCsv,
@@ -105,12 +110,28 @@ export default function AdminDashboardPage() {
   }, []);
 
   const filteredUsers = users.filter((u) => {
+    const matchSchool = matchUserToSchool(
+      u,
+      isRootOwner(profile) ? null : profile.institution
+    );
     const matchQ =
       u.name.toLowerCase().includes(query.toLowerCase()) ||
       u.email.toLowerCase().includes(query.toLowerCase());
     const matchR = roleFilter === "Semua" || u.role === roleFilter;
-    return matchQ && matchR;
+    return matchSchool && matchQ && matchR;
   });
+
+  const schoolExams = exams.filter((e) =>
+    matchExamToSchool(e, isRootOwner(profile) ? null : profile.institution)
+  );
+
+  const schoolAttempts = attempts.filter((a) =>
+    matchAttemptToSchool(
+      a,
+      isRootOwner(profile) ? null : profile.institution,
+      filteredUsers
+    )
+  );
 
   async function handleAddUser(e: React.FormEvent) {
     e.preventDefault();
@@ -453,13 +474,13 @@ export default function AdminDashboardPage() {
               Total Pengguna
             </span>
             <div className="font-headline-lg text-primary font-bold mt-1">
-              {users.length}
+              {filteredUsers.length}
             </div>
           </div>
           <div className="bg-surface-container-lowest rounded-xl p-5 shadow-sm border border-outline-variant/20">
             <span className="text-xs text-on-surface-variant">Total Ujian</span>
             <div className="font-headline-lg text-secondary font-bold mt-1">
-              {exams.length}
+              {schoolExams.length}
             </div>
           </div>
           <div className="bg-surface-container-lowest rounded-xl p-5 shadow-sm border border-outline-variant/20">
@@ -467,7 +488,7 @@ export default function AdminDashboardPage() {
               Total Pengumpulan
             </span>
             <div className="font-headline-lg text-primary font-bold mt-1">
-              {attempts.length}
+              {schoolAttempts.length}
             </div>
           </div>
         </div>

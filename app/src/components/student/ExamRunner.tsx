@@ -609,6 +609,11 @@ export function ExamRunner({ examId }: { examId?: string }) {
           </Link>
           <span className="hidden md:inline-block text-xs font-semibold text-on-surface-variant truncate max-w-xs">
             {exam.title}
+            {(exam.className || exam.subject) && (
+              <span className="ml-2 font-normal">
+                {[exam.className, exam.subject].filter(Boolean).join(" • ")}
+              </span>
+            )}
           </span>
         </div>
 
@@ -654,6 +659,15 @@ export function ExamRunner({ examId }: { examId?: string }) {
             >
               Tutup
             </button>
+          </div>
+        )}
+
+        {(exam.className || exam.subject) && (
+          <div className="rounded-xl bg-surface-container-lowest px-4 py-3 shadow-sm border border-outline-variant/20">
+            <p className="text-xs font-bold text-primary">{exam.title}</p>
+            <p className="text-xs text-on-surface-variant mt-0.5">
+              {[exam.className, exam.subject].filter(Boolean).join(" • ")}
+            </p>
           </div>
         )}
 

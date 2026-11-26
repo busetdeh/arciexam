@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { getInstructorNav } from "@/app/instructor/nav";
 import { DashboardShell } from "@/components/DashboardShell";
 import { useAuthUser } from "@/hooks/useAuthUser";
+import { matchExamToSchool } from "@/lib/schoolFilter";
 import {
   fetchAttemptsFromSupabase,
   fetchExamsFromSupabase,
@@ -32,8 +33,13 @@ export default function InstructorDashboardPage() {
     });
   }, [setExams, setAttempts]);
 
+  const schoolExams = exams.filter((e) =>
+    matchExamToSchool(e, profile.institution)
+  );
   const filtered =
-    filter === "Semua" ? exams : exams.filter((e) => e.status === filter);
+    filter === "Semua"
+      ? schoolExams
+      : schoolExams.filter((e) => e.status === filter);
 
   const avgScore =
     attempts.length > 0

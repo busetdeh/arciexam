@@ -1,7 +1,8 @@
 "use client";
 
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { persist, createJSONStorage } from "zustand/middleware";
+import { safeStorage } from "@/lib/safeStorage";
 
 export type Locale = "id" | "en";
 
@@ -49,11 +50,14 @@ export const useI18nStore = create<I18nState>()(
       locale: "id",
       setLocale: (locale) => set({ locale }),
     }),
-    { name: "arci-locale" }
+    {
+      name: "arci-locale",
+      storage: createJSONStorage(() => safeStorage),
+    }
   )
 );
 
 export function useT() {
   const locale = useI18nStore((s) => s.locale);
-  return { locale, t: DICTIONARY[locale] };
+  return { locale: locale || "id", t: DICTIONARY[locale] ?? DICTIONARY.id };
 }

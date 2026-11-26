@@ -33,14 +33,13 @@ export default function StudentLoginPage() {
     setLoading(true);
 
     const email = loginEmail.trim();
-    const { error } = await supabase.auth.signInWithPassword({
+    const { data: authData, error } = await supabase.auth.signInWithPassword({
       email,
       password: loginPassword,
     });
 
-    setLoading(false);
-
     if (error) {
+      setLoading(false);
       const matchedDummy = DUMMY_ACCOUNTS.find(
         (a) =>
           a.role === "mahasiswa" &&
@@ -61,6 +60,33 @@ export default function StudentLoginPage() {
       return;
     }
 
+    if (authData?.user) {
+      const { data: profile } = await supabase
+        .from("profiles")
+        .select("role, status, institution, full_name")
+        .eq("id", authData.user.id)
+        .maybeSingle();
+
+      if (profile?.status === "Nonaktif") {
+        await supabase.auth.signOut();
+        setLoading(false);
+        setErrorMsg(
+          "Akun Anda sedang dinonaktifkan oleh sekolah. Silakan hubungi operator / admin sekolah Anda."
+        );
+        return;
+      }
+
+      if (profile && profile.role !== "mahasiswa") {
+        await supabase.auth.signOut();
+        setLoading(false);
+        setErrorMsg(
+          "Akun staf pengajar, pengawas, atau admin tidak dapat masuk melalui portal siswa. Silakan gunakan Login Staf Pengajar & Admin."
+        );
+        return;
+      }
+    }
+
+    setLoading(false);
     clearActiveDemoAccount();
     router.push("/student");
   }

@@ -98,9 +98,8 @@ function StaffLoginContent() {
       password,
     });
 
-    setLoading(false);
-
     if (error) {
+      setLoading(false);
       const matchedDummy = DUMMY_ACCOUNTS.find(
         (a) =>
           a.role !== "mahasiswa" &&
@@ -121,6 +120,43 @@ function StaffLoginContent() {
       return;
     }
 
+    if (data?.user) {
+      const { data: profile } = await supabase
+        .from("profiles")
+        .select("role, status, institution, full_name")
+        .eq("id", data.user.id)
+        .maybeSingle();
+
+      if (profile?.status === "Nonaktif") {
+        await supabase.auth.signOut();
+        setLoading(false);
+        setErrorMsg(
+          "Akun staf Anda berstatus Nonaktif. Hubungi Admin Institusi untuk mengaktifkan kembali akun Anda."
+        );
+        return;
+      }
+
+      if (profile && profile.role === "mahasiswa") {
+        await supabase.auth.signOut();
+        setLoading(false);
+        setErrorMsg(
+          "Akun siswa / mahasiswa harus masuk melalui Portal Peserta Ujian (/login)."
+        );
+        return;
+      }
+
+      setLoading(false);
+      clearActiveDemoAccount();
+      const userRole = (profile?.role ?? data.user?.user_metadata?.role) as
+        | StaffRole
+        | undefined;
+      router.push(
+        (userRole && STAFF_ROLES[userRole]?.route) ?? currentRole.route
+      );
+      return;
+    }
+
+    setLoading(false);
     clearActiveDemoAccount();
     const userRole = data.user?.user_metadata?.role as StaffRole | undefined;
     router.push(

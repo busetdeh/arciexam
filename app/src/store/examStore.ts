@@ -1,8 +1,9 @@
 "use client";
 
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { persist, createJSONStorage } from "zustand/middleware";
 import { DUMMY_ACCOUNTS } from "@/data/dummyAccounts";
+import { safeStorage } from "@/lib/safeStorage";
 import { calculateExamScore } from "@/lib/scoring";
 
 export interface QuestionOption {
@@ -25,6 +26,9 @@ export interface ExamItem {
   id: string;
   title: string;
   level: string;
+  institution?: string;
+  className?: string;
+  subject?: string;
   scheduleLabel: string;
   durationMinutes: number;
   proctoring: boolean;
@@ -157,6 +161,19 @@ const DEFAULT_QUESTIONS: ExamQuestion[] = [
 
 const INITIAL_EXAMS: ExamItem[] = [
   {
+    id: "ex-101",
+    title: "Asesmen Sumatif Matematika & Logika Digital",
+    level: "SMP Kelas VII, VIII & IX",
+    institution: "SMPN 1 Cilegon",
+    scheduleLabel: "HARI INI • AKTIF",
+    durationMinutes: 60,
+    proctoring: true,
+    randomize: true,
+    accessCode: "SMPN1-2026",
+    status: "Published",
+    questions: DEFAULT_QUESTIONS,
+  },
+  {
     id: "ex-301",
     title: "Algoritma & Struktur Data / Informatika XII",
     level: "SMP, SMU/SMK & S1",
@@ -172,6 +189,7 @@ const INITIAL_EXAMS: ExamItem[] = [
     id: "ex-205",
     title: "Matematika Peminatan: Kalkulus & Vektor",
     level: "SMA / SMU Kelas XI",
+    institution: "SMAN 1 Jakarta",
     scheduleLabel: "BESOK • 13:30 WIB",
     durationMinutes: 120,
     proctoring: true,
@@ -184,6 +202,7 @@ const INITIAL_EXAMS: ExamItem[] = [
     id: "ex-109",
     title: "Ujian Tengah Semester IPA Terpadu",
     level: "SMP Kelas IX",
+    institution: "SMPN 1 Cilegon",
     scheduleLabel: "SELESAI",
     durationMinutes: 60,
     proctoring: false,
@@ -471,6 +490,9 @@ export const useExamStore = create<ExamStoreState>()(
           settings: { ...state.settings, ...partial },
         })),
     }),
-    { name: "arci-exam-dynamic-store" }
+    {
+      name: "arci-exam-dynamic-store",
+      storage: createJSONStorage(() => safeStorage),
+    }
   )
 );

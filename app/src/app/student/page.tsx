@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { DashboardShell, type NavItem } from "@/components/DashboardShell";
 import { useAuthUser } from "@/hooks/useAuthUser";
+import { matchExamToSchool } from "@/lib/schoolFilter";
 import {
   fetchAttemptsFromSupabase,
   fetchExamsFromSupabase,
@@ -39,7 +40,9 @@ export default function StudentDashboardPage() {
     });
   }, [profile.id, profile.isDemo, setExams, setAttempts]);
 
-  const publishedExams = exams.filter((e) => e.status === "Published");
+  const publishedExams = exams.filter(
+    (e) => e.status === "Published" && matchExamToSchool(e, profile.institution)
+  );
   const primaryExam = publishedExams[0] ?? exams[0];
 
   async function handleSaveProfile(e: React.FormEvent) {
@@ -66,8 +69,8 @@ export default function StudentDashboardPage() {
   return (
     <DashboardShell
       roleLabel="Portal Siswa / Mahasiswa"
-      userName="M. Rayhan Al-Farisi"
-      userMeta="NISN: 0084521099 • SMP/SMU/PT"
+      userName={profile.fullName}
+      userMeta={profile.institution}
       navItems={STUDENT_NAV}
       loginHref="/login"
     >

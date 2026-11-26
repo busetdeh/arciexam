@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getInstructorNav } from "@/app/instructor/nav";
 import { DashboardShell } from "@/components/DashboardShell";
 import { useAuthUser } from "@/hooks/useAuthUser";
@@ -27,6 +27,8 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
     existing?.title ?? "Ujian Baru — Evaluasi Kompetensi"
   );
   const [level, setLevel] = useState(existing?.level ?? "SMP, SMU/SMK & S1");
+  const [className, setClassName] = useState(existing?.className ?? "");
+  const [subject, setSubject] = useState(existing?.subject ?? "");
   const [duration, setDuration] = useState(existing?.durationMinutes ?? 90);
   const [proctoring, setProctoring] = useState(existing?.proctoring ?? true);
   const [randomize, setRandomize] = useState(existing?.randomize ?? true);
@@ -43,6 +45,7 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
     existing?.questions ?? exams[0].questions.slice(0, 3)
   );
   const [newPrompt, setNewPrompt] = useState("");
+  const newPromptRef = useRef<HTMLInputElement>(null);
   const [newType, setNewType] = useState<"pilihan-ganda" | "esai" | "numerik">(
     "pilihan-ganda"
   );
@@ -63,6 +66,8 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
       if (!remoteExam) return;
       setTitle(remoteExam.title);
       setLevel(remoteExam.level);
+      setClassName(remoteExam.className ?? "");
+      setSubject(remoteExam.subject ?? "");
       setDuration(remoteExam.durationMinutes);
       setProctoring(remoteExam.proctoring);
       setRandomize(remoteExam.randomize);
@@ -150,7 +155,12 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
 
   function handleAddQuestion() {
     const text = newPrompt.trim();
-    if (!text) return;
+    if (!text) {
+      setValidationError("Tulis pertanyaan terlebih dahulu sebelum menambahkan soal.");
+      newPromptRef.current?.focus();
+      return;
+    }
+    setValidationError(null);
     const qId = `Q-${Date.now().toString(36)}`;
     setQuestions((prev) => [
       ...prev,
@@ -203,6 +213,9 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
       id,
       title,
       level,
+      className: className.trim(),
+      subject: subject.trim(),
+      institution: profile.institution,
       scheduleLabel: status === "Published" ? "TERJADWAL • AKTIF" : "DRAFT",
       durationMinutes: duration,
       proctoring,
@@ -315,9 +328,13 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
                 <option value="esai">Esai</option>
               </select>
               <input
+                ref={newPromptRef}
                 type="text"
                 value={newPrompt}
-                onChange={(e) => setNewPrompt(e.target.value)}
+                onChange={(e) => {
+                  setNewPrompt(e.target.value);
+                  if (validationError) setValidationError(null);
+                }}
                 placeholder="Ketik pertanyaan baru..."
                 className="flex-1 min-w-[200px] px-3.5 py-2 rounded-lg bg-surface-container-low text-sm focus:outline-none focus:ring-2 focus:ring-secondary"
               />
@@ -567,6 +584,30 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
                 type="text"
                 value={level}
                 onChange={(e) => setLevel(e.target.value)}
+                className="w-full px-3.5 py-2 rounded-lg bg-surface-container-low text-sm"
+              />
+            </div>
+            <div>
+              <label className="block font-label-md text-on-surface-variant mb-1">
+                Kelas
+              </label>
+              <input
+                type="text"
+                value={className}
+                onChange={(e) => setClassName(e.target.value)}
+                placeholder="Contoh: XII IPA 1 / Semester 2"
+                className="w-full px-3.5 py-2 rounded-lg bg-surface-container-low text-sm"
+              />
+            </div>
+            <div>
+              <label className="block font-label-md text-on-surface-variant mb-1">
+                Mata Pelajaran
+              </label>
+              <input
+                type="text"
+                value={subject}
+                onChange={(e) => setSubject(e.target.value)}
+                placeholder="Contoh: Algoritma & Struktur Data"
                 className="w-full px-3.5 py-2 rounded-lg bg-surface-container-low text-sm"
               />
             </div>

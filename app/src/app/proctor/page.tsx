@@ -193,8 +193,8 @@ export default function ProctorConsolePage() {
   return (
     <DashboardShell
       roleLabel="Konsol Pengawas (Proctor)"
-      userName="Hendra Wijaya, S.Kom."
-      userMeta="Lisensi Pengawas: PRC-8842"
+      userName={profile.fullName}
+      userMeta={profile.institution}
       navItems={PROCTOR_NAV}
     >
       <div className="space-y-6">
@@ -216,6 +216,11 @@ export default function ProctorConsolePage() {
             </div>
             <h1 className="font-headline-lg text-headline-lg-mobile sm:text-headline-lg text-primary font-bold">
               Konsol Pengawas — {profile.fullName}
+              {profile.institution && (
+                <span className="text-sm font-normal text-on-surface-variant block sm:inline sm:ml-2">
+                  • {profile.institution}
+                </span>
+              )}
             </h1>
             <p className="font-body-md text-on-surface-variant">
               Buka{" "}

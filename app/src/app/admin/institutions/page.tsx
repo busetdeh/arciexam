@@ -169,6 +169,7 @@ export default function AdminInstitutionsPage() {
           city: editDraft.city,
           address: editDraft.address,
           contactEmail: editDraft.contact_email,
+          plan_name: editDraft.plan_name,
         }),
       });
       const data = (await res.json()) as {
@@ -593,21 +594,38 @@ export default function AdminInstitutionsPage() {
                           )}
                         </td>
                         <td className="py-3 pr-3 text-xs">
-                          <span
-                            className={`px-2.5 py-0.5 rounded text-[11px] font-bold ${
-                              (inst.plan_name ?? "")
-                                .toLowerCase()
-                                .includes("enterprise")
-                                ? "bg-primary-container text-on-primary-container"
-                                : (inst.plan_name ?? "")
-                                    .toLowerCase()
-                                    .includes("pro")
-                                ? "bg-secondary-fixed text-on-secondary-fixed"
-                                : "bg-surface-container-high text-on-surface"
-                            }`}
-                          >
-                            {inst.plan_name || "Starter Ujian Sekolah"}
-                          </span>
+                          {isEditing && canMultiSchool ? (
+                            <select
+                              value={editDraft.plan_name ?? inst.plan_name ?? "Starter Ujian Sekolah"}
+                              onChange={(e) =>
+                                setEditDraft((d) => ({
+                                  ...d,
+                                  plan_name: e.target.value,
+                                }))
+                              }
+                              className="px-2 py-1 rounded bg-surface-container-low text-xs"
+                            >
+                              <option value="Starter Ujian Sekolah">Starter Ujian Sekolah</option>
+                              <option value="Pro Ujian + AI Proctoring">Pro Ujian + AI Proctoring</option>
+                              <option value="Enterprise Kampus & Dinas">Enterprise Kampus & Dinas</option>
+                            </select>
+                          ) : (
+                            <span
+                              className={`px-2.5 py-0.5 rounded text-[11px] font-bold ${
+                                (inst.plan_name ?? "")
+                                  .toLowerCase()
+                                  .includes("enterprise")
+                                  ? "bg-primary-container text-on-primary-container"
+                                  : (inst.plan_name ?? "")
+                                      .toLowerCase()
+                                      .includes("pro")
+                                  ? "bg-secondary-fixed text-on-secondary-fixed"
+                                  : "bg-surface-container-high text-on-surface"
+                              }`}
+                            >
+                              {inst.plan_name || "Starter Ujian Sekolah"}
+                            </span>
+                          )}
                         </td>
                         <td className="py-3 pr-3 font-mono text-xs">
                           {isEditing ? (

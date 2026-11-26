@@ -29,6 +29,8 @@ create table if not exists public.exams (
   id text primary key,
   title text not null,
   level text not null default 'SMP, SMU/SMK & S1',
+  class_name text default '',
+  subject text default '',
   schedule_label text default '',
   duration_minutes int not null default 90,
   proctoring boolean not null default true,
@@ -43,6 +45,10 @@ create table if not exists public.exams (
   created_at timestamptz default now(),
   updated_at timestamptz default now()
 );
+
+-- Keep existing installations compatible when this schema is re-run.
+alter table public.exams add column if not exists class_name text default '';
+alter table public.exams add column if not exists subject text default '';
 
 create table if not exists public.exam_attempts (
   id text primary key,
