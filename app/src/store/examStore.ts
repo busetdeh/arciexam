@@ -22,6 +22,37 @@ export interface ExamQuestion {
   options: QuestionOption[];
 }
 
+export interface SubjectItem {
+  id: string;
+  name: string;
+  code?: string;
+  level?: string;
+}
+
+export const DEFAULT_SUBJECTS: SubjectItem[] = [
+  { id: "sub-1", name: "Matematika", code: "MTK", level: "Semua" },
+  { id: "sub-2", name: "Ilmu Pengetahuan Alam (IPA)", code: "IPA", level: "SMP" },
+  { id: "sub-3", name: "Bahasa Indonesia", code: "BIND", level: "Semua" },
+  { id: "sub-4", name: "Bahasa Inggris", code: "BING", level: "Semua" },
+  { id: "sub-5", name: "Informatika / TIK", code: "INF", level: "Semua" },
+  { id: "sub-6", name: "Ilmu Pengetahuan Sosial (IPS)", code: "IPS", level: "SMP" },
+  { id: "sub-7", name: "Pendidikan Pancasila (PPKn)", code: "PPKN", level: "Semua" },
+  { id: "sub-8", name: "Pendidikan Agama & Budi Pekerti", code: "PAI", level: "Semua" },
+  { id: "sub-9", name: "Seni Budaya & Prakarya", code: "SBP", level: "Semua" },
+  { id: "sub-10", name: "PJOK / Olahraga", code: "PJOK", level: "Semua" },
+  { id: "sub-11", name: "Fisika", code: "FIS", level: "SMA / SMU" },
+  { id: "sub-12", name: "Kimia", code: "KIM", level: "SMA / SMU" },
+  { id: "sub-13", name: "Biologi", code: "BIO", level: "SMA / SMU" },
+  { id: "sub-14", name: "Ekonomi / Akuntansi", code: "EKO", level: "SMA / SMU" },
+  { id: "sub-15", name: "Geografi", code: "GEO", level: "SMA / SMU" },
+  { id: "sub-16", name: "Sosiologi", code: "SOS", level: "SMA / SMU" },
+  { id: "sub-17", name: "Rekayasa Perangkat Lunak (RPL)", code: "RPL", level: "SMK" },
+  { id: "sub-18", name: "Teknik Komputer & Jaringan (TKJ)", code: "TKJ", level: "SMK" },
+  { id: "sub-19", name: "Desain Komunikasi Visual (DKV)", code: "DKV", level: "SMK" },
+  { id: "sub-20", name: "Algoritma & Struktur Data", code: "ASD", level: "Perguruan Tinggi" },
+  { id: "sub-21", name: "Basis Data / Database Systems", code: "BD", level: "Perguruan Tinggi" },
+];
+
 export interface ExamItem {
   id: string;
   title: string;
@@ -280,7 +311,9 @@ interface ExamStoreState {
   streams: ProctorStream[];
   proctorLogs: string[];
   users: ManagedUser[];
+  subjects: SubjectItem[];
   settings: SystemSettings;
+  addSubject: (subject: Omit<SubjectItem, "id">) => SubjectItem;
   addOrUpdateExam: (exam: ExamItem) => void;
   setExams: (exams: ExamItem[]) => void;
   setAttempts: (attempts: ExamAttempt[]) => void;
@@ -311,7 +344,19 @@ export const useExamStore = create<ExamStoreState>()(
       streams: INITIAL_STREAMS,
       proctorLogs: [],
       users: INITIAL_USERS,
+      subjects: DEFAULT_SUBJECTS,
       settings: INITIAL_SETTINGS,
+
+      addSubject: (sub) => {
+        const newSub: SubjectItem = {
+          ...sub,
+          id: `sub-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        };
+        set((state) => ({
+          subjects: [newSub, ...(state.subjects || DEFAULT_SUBJECTS)],
+        }));
+        return newSub;
+      },
 
       addOrUpdateExam: (exam) =>
         set((state) => {

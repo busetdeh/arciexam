@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { Dialog, DialogPanel, DialogTitle } from "@headlessui/react";
 import { getInstructorNav } from "@/app/instructor/nav";
 import { DashboardShell } from "@/components/DashboardShell";
 import { useAuthUser } from "@/hooks/useAuthUser";
@@ -13,6 +14,7 @@ import {
 import {
   type ExamItem,
   type ExamQuestion,
+  type SubjectItem,
   useExamStore,
 } from "@/store/examStore";
 
@@ -38,8 +40,51 @@ export function detectInstitutionLevel(inst?: string | null): string {
   return "SMP";
 }
 
+export function getClassOptionsForLevel(level: string): { label: string; value: string }[] {
+  if (level === "SMP") {
+    return [
+      { label: "Kelas VII (7)", value: "Kelas VII (7)" },
+      { label: "Kelas VIII (8)", value: "Kelas VIII (8)" },
+      { label: "Kelas IX (9)", value: "Kelas IX (9)" },
+      { label: "Semua Tingkat SMP (VII - IX)", value: "Semua Tingkat SMP (VII - IX)" },
+    ];
+  }
+  if (level === "SMA / SMU") {
+    return [
+      { label: "Kelas X (10)", value: "Kelas X (10)" },
+      { label: "Kelas XI (11)", value: "Kelas XI (11)" },
+      { label: "Kelas XII (12)", value: "Kelas XII (12)" },
+      { label: "Semua Tingkat SMA (X - XII)", value: "Semua Tingkat SMA (X - XII)" },
+    ];
+  }
+  if (level === "SMK") {
+    return [
+      { label: "Kelas X (10)", value: "Kelas X (10)" },
+      { label: "Kelas XI (11)", value: "Kelas XI (11)" },
+      { label: "Kelas XII (12)", value: "Kelas XII (12)" },
+      { label: "Kelas XIII (13)", value: "Kelas XIII (13)" },
+      { label: "Semua Tingkat SMK (X - XIII)", value: "Semua Tingkat SMK (X - XIII)" },
+    ];
+  }
+  if (level === "Perguruan Tinggi") {
+    return [
+      { label: "Tingkat I / Tahun 1", value: "Tingkat I / Tahun 1" },
+      { label: "Tingkat II / Tahun 2", value: "Tingkat II / Tahun 2" },
+      { label: "Tingkat III / Tahun 3", value: "Tingkat III / Tahun 3" },
+      { label: "Tingkat IV / Akhir", value: "Tingkat IV / Akhir" },
+      { label: "Pascasarjana (S2 / S3)", value: "Pascasarjana (S2 / S3)" },
+    ];
+  }
+  return [
+    { label: "Semua Tingkatan", value: "Semua Tingkatan" },
+    { label: "Tingkat Awal (Tingkat 1)", value: "Tingkat Awal" },
+    { label: "Tingkat Menengah (Tingkat 2)", value: "Tingkat Menengah" },
+    { label: "Tingkat Akhir (Tingkat 3)", value: "Tingkat Akhir" },
+  ];
+}
+
 export function ExamBuilderView({ examId }: { examId?: string }) {
-  const { exams, addOrUpdateExam, setExams } = useExamStore();
+  const { exams, addOrUpdateExam, setExams, subjects, addSubject } = useExamStore();
   const { profile } = useAuthUser(
     "Dr. Ratna Dewi, M.Kom.",
     "NUPTK / NIDN: 0014088702"
@@ -60,6 +105,11 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
     existing?.semester ?? "Semester 1 (Ganjil)"
   );
   const [className, setClassName] = useState(existing?.className ?? "");
+  const [isCustomClass, setIsCustomClass] = useState(() => {
+    if (!existing?.className) return false;
+    const initialOpts = getClassOptionsForLevel(existing?.level ?? detectedLevel);
+    return !initialOpts.some((opt) => opt.value === existing.className);
+  });
   const [subject, setSubject] = useState(existing?.subject ?? "");
   const [duration, setDuration] = useState(existing?.durationMinutes ?? 90);
   const [proctoring, setProctoring] = useState(existing?.proctoring ?? true);
@@ -85,6 +135,43 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
   const [dragIdx, setDragIdx] = useState<number | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [publishedMsg, setPublishedMsg] = useState<string | null>(null);
+
+  // Modal State for New Subject Creation
+  const [isSubjectModalOpen, setIsSubjectModalOpen] = useState(false);
+  const [newSubName, setNewSubName] = useState("");
+  const [newSubCode, setNewSubCode] = useState("");
+  const [newSubLevel, setNewSubLevel] = useState(level);
+  const [subModalError, setSubModalError] = useState<string | null>(null);
+
+  function handleOpenNewSubjectModal() {
+    setNewSubName("");
+    setNewSubCode("");
+    setNewSubLevel(level === "SMP, SMU/SMK & S1" ? "Semua" : level);
+    setSubModalError(null);
+    setIsSubjectModalOpen(true);
+  }
+
+  function handleSaveNewSubject(e: React.FormEvent) {
+    e.preventDefault();
+    const trimmedName = newSubName.trim();
+    if (!trimmedName) {
+      setSubModalError("Nama mata pelajaran wajib diisi.");
+      return;
+    }
+    const created = addSubject({
+      name: trimmedName,
+      code: newSubCode.trim() || undefined,
+      level: newSubLevel,
+    });
+    setSubject(created.name);
+    setIsSubjectModalOpen(false);
+    setNewSubName("");
+    setNewSubCode("");
+    setSubModalError(null);
+  }
+
+  // Current class options based on active level
+  const classOptions = getClassOptionsForLevel(level);
 
   // Auto-adjust level to teacher's institution if this is a new exam and user hasn't explicitly customized it
   useEffect(() => {
@@ -649,43 +736,211 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
               )}
             </div>
 
+            {/* Semester Selection via Radio Buttons */}
             <div>
-              <label className="block font-label-md text-on-surface-variant mb-1">
+              <label className="block font-label-md text-on-surface-variant mb-1.5 font-semibold">
                 Pilihan Semester
               </label>
-              <select
-                value={semester}
-                onChange={(e) => setSemester(e.target.value)}
-                className="w-full px-3.5 py-2 rounded-lg bg-surface-container-low text-sm font-semibold"
-              >
-                <option value="Semester 1 (Ganjil)">Semester 1 (Ganjil / Gasal)</option>
-                <option value="Semester 2 (Genap)">Semester 2 (Genap)</option>
-                <option value="Semester Pendek / Antara">Semester Pendek / Antara</option>
-              </select>
+              <div className="space-y-1.5">
+                {[
+                  {
+                    val: "Semester 1 (Ganjil)",
+                    title: "Semester 1 (Ganjil / Gasal)",
+                    desc: "Periode Juli — Desember",
+                  },
+                  {
+                    val: "Semester 2 (Genap)",
+                    title: "Semester 2 (Genap)",
+                    desc: "Periode Januari — Juni",
+                  },
+                  {
+                    val: "Semester Pendek / Antara",
+                    title: "Semester Pendek / Antara",
+                    desc: "Periode Remedial / Pengayaan",
+                  },
+                ].map((item) => {
+                  const isSelected = semester === item.val;
+                  return (
+                    <label
+                      key={item.val}
+                      className={`flex items-start gap-2.5 p-2.5 rounded-lg border text-xs cursor-pointer transition-all ${
+                        isSelected
+                          ? "border-secondary bg-secondary-fixed/20 text-on-surface ring-1 ring-secondary"
+                          : "border-outline-variant/30 bg-surface-container-low hover:bg-surface-container text-on-surface-variant"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="semester-radio-group"
+                        value={item.val}
+                        checked={isSelected}
+                        onChange={(e) => setSemester(e.target.value)}
+                        className="mt-0.5 w-4 h-4 accent-secondary text-secondary"
+                      />
+                      <div className="flex-1 min-w-0">
+                        <div className={`font-semibold ${isSelected ? "text-primary" : "text-on-surface"}`}>
+                          {item.title}
+                        </div>
+                        <div className="text-[11px] text-on-surface-variant mt-0.5">
+                          {item.desc}
+                        </div>
+                      </div>
+                    </label>
+                  );
+                })}
+              </div>
             </div>
+
+            {/* Kelas / Tingkat Selection via Dynamic Radio Buttons */}
             <div>
-              <label className="block font-label-md text-on-surface-variant mb-1">
-                Kelas
-              </label>
-              <input
-                type="text"
-                value={className}
-                onChange={(e) => setClassName(e.target.value)}
-                placeholder="Contoh: XII IPA 1 / Semester 2"
-                className="w-full px-3.5 py-2 rounded-lg bg-surface-container-low text-sm"
-              />
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block font-label-md text-on-surface-variant font-semibold">
+                  Tingkat / Kelas
+                </label>
+                <span className="text-[10px] text-secondary font-semibold bg-secondary-fixed/40 px-1.5 py-0.5 rounded">
+                  Jenjang: {level}
+                </span>
+              </div>
+              <div className="space-y-1.5">
+                {classOptions.map((opt) => {
+                  const isSelected = !isCustomClass && className === opt.value;
+                  return (
+                    <label
+                      key={opt.value}
+                      className={`flex items-center gap-2.5 px-3 py-2 rounded-lg border text-xs cursor-pointer transition-all ${
+                        isSelected
+                          ? "border-secondary bg-secondary-fixed/20 text-on-surface font-semibold ring-1 ring-secondary"
+                          : "border-outline-variant/30 bg-surface-container-low hover:bg-surface-container text-on-surface-variant"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="class-radio-group"
+                        value={opt.value}
+                        checked={isSelected}
+                        onChange={() => {
+                          setIsCustomClass(false);
+                          setClassName(opt.value);
+                        }}
+                        className="w-4 h-4 accent-secondary text-secondary"
+                      />
+                      <span className={isSelected ? "text-primary font-bold" : "text-on-surface"}>
+                        {opt.label}
+                      </span>
+                    </label>
+                  );
+                })}
+
+                {/* Custom Class Option */}
+                <label
+                  className={`flex items-center gap-2.5 px-3 py-2 rounded-lg border text-xs cursor-pointer transition-all ${
+                    isCustomClass
+                      ? "border-secondary bg-secondary-fixed/20 text-on-surface font-semibold ring-1 ring-secondary"
+                      : "border-outline-variant/30 bg-surface-container-low hover:bg-surface-container text-on-surface-variant"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="class-radio-group"
+                    checked={isCustomClass}
+                    onChange={() => setIsCustomClass(true)}
+                    className="w-4 h-4 accent-secondary text-secondary"
+                  />
+                  <span className={isCustomClass ? "text-primary font-bold" : "text-on-surface"}>
+                    Kustom Rombel Spesifik...
+                  </span>
+                </label>
+
+                {isCustomClass && (
+                  <div className="pt-1">
+                    <input
+                      type="text"
+                      value={className}
+                      onChange={(e) => setClassName(e.target.value)}
+                      placeholder="Contoh: VII-A, XII MIPA 1, TI-2024-B"
+                      className="w-full px-3 py-2 rounded-lg bg-surface-container-low text-xs border border-secondary focus:outline-none focus:ring-2 focus:ring-secondary text-on-surface font-semibold"
+                      autoFocus
+                    />
+                    <p className="text-[10px] text-on-surface-variant mt-1">
+                      Tuliskan nama kelas atau rombel spesifik untuk ujian ini.
+                    </p>
+                  </div>
+                )}
+              </div>
             </div>
+
+            {/* Mata Pelajaran Selection + Add New Subject Modal */}
             <div>
-              <label className="block font-label-md text-on-surface-variant mb-1">
-                Mata Pelajaran
-              </label>
-              <input
-                type="text"
-                value={subject}
-                onChange={(e) => setSubject(e.target.value)}
-                placeholder="Contoh: Algoritma & Struktur Data"
-                className="w-full px-3.5 py-2 rounded-lg bg-surface-container-low text-sm"
-              />
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block font-label-md text-on-surface-variant font-semibold">
+                  Mata Pelajaran
+                </label>
+                <button
+                  type="button"
+                  onClick={handleOpenNewSubjectModal}
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-secondary hover:text-primary transition-colors underline"
+                >
+                  + Tambah Mapel Baru
+                </button>
+              </div>
+
+              {/* Subject dropdown selector */}
+              <div className="space-y-2">
+                <select
+                  value={subjects.some((s) => s.name === subject) ? subject : subject ? "__custom__" : ""}
+                  onChange={(e) => {
+                    if (e.target.value === "__add_new__") {
+                      handleOpenNewSubjectModal();
+                    } else if (e.target.value !== "__custom__") {
+                      setSubject(e.target.value);
+                    }
+                  }}
+                  className="w-full px-3 py-2 rounded-lg bg-surface-container-low text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-secondary border border-outline-variant/30"
+                >
+                  <option value="">— Pilih dari Bank Mata Pelajaran —</option>
+                  {/* Relevant subjects for active level */}
+                  <optgroup label={`Relevan untuk ${level}`}>
+                    {subjects
+                      .filter((s) => s.level === level || s.level === "Semua" || !s.level)
+                      .map((s) => (
+                        <option key={s.id} value={s.name}>
+                          {s.name} {s.code ? `(${s.code})` : ""}
+                        </option>
+                      ))}
+                  </optgroup>
+                  {/* Other subjects */}
+                  <optgroup label="Jenjang Lainnya">
+                    {subjects
+                      .filter((s) => s.level !== level && s.level !== "Semua" && Boolean(s.level))
+                      .map((s) => (
+                        <option key={s.id} value={s.name}>
+                          {s.name} {s.code ? `(${s.code})` : ""} [{s.level}]
+                        </option>
+                      ))}
+                  </optgroup>
+                  <option value="__add_new__">+ Buat Mata Pelajaran Baru...</option>
+                </select>
+
+                <div className="relative">
+                  <input
+                    type="text"
+                    value={subject}
+                    onChange={(e) => setSubject(e.target.value)}
+                    placeholder="Atau ketik nama mata pelajaran..."
+                    className="w-full px-3 py-2 rounded-lg bg-surface-container-low text-xs focus:outline-none focus:ring-2 focus:ring-secondary"
+                  />
+                  {subject && (
+                    <button
+                      type="button"
+                      onClick={() => setSubject("")}
+                      className="absolute right-2 top-2 text-[10px] text-on-surface-variant hover:text-error"
+                      title="Hapus"
+                    >
+                      ✕
+                    </button>
+                  )}
+                </div>
+              </div>
             </div>
             <div>
               <label className="block font-label-md text-on-surface-variant mb-1">
@@ -756,6 +1011,111 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
           </aside>
         </div>
       </div>
+
+      {/* Dialog Modal: Form Penambahan Mata Pelajaran Baru */}
+      <Dialog
+        open={isSubjectModalOpen}
+        onClose={() => setIsSubjectModalOpen(false)}
+        className="relative z-50"
+      >
+        <div className="fixed inset-0 bg-scrim/40 backdrop-blur-sm" aria-hidden="true" />
+        <div className="fixed inset-0 flex items-center justify-center p-4">
+          <DialogPanel className="w-full max-w-md rounded-2xl bg-surface-container-lowest p-6 shadow-2xl border border-outline-variant/20 space-y-4">
+            <div className="flex items-center justify-between border-b border-outline-variant/20 pb-3">
+              <div>
+                <DialogTitle className="font-headline-sm text-primary font-bold">
+                  Tambah Mata Pelajaran Baru
+                </DialogTitle>
+                <p className="text-xs text-on-surface-variant mt-0.5">
+                  Mata pelajaran baru akan disimpan ke bank kurikulum &amp; langsung dipilih.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsSubjectModalOpen(false)}
+                className="text-on-surface-variant hover:text-on-surface p-1 rounded-lg"
+              >
+                ✕
+              </button>
+            </div>
+
+            {subModalError && (
+              <div className="p-3 rounded-lg bg-error-container text-on-error-container text-xs font-semibold">
+                {subModalError}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveNewSubject} className="space-y-4">
+              <div>
+                <label className="block font-label-md text-on-surface-variant mb-1 font-semibold text-xs">
+                  Nama Mata Pelajaran <span className="text-error">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={newSubName}
+                  onChange={(e) => {
+                    setNewSubName(e.target.value);
+                    if (subModalError) setSubModalError(null);
+                  }}
+                  placeholder="Contoh: Kecerdasan Buatan / Fisika Terapan"
+                  className="w-full px-3.5 py-2 rounded-lg bg-surface-container-low text-sm border border-outline-variant/30 focus:outline-none focus:ring-2 focus:ring-secondary text-on-surface"
+                  autoFocus
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block font-label-md text-on-surface-variant mb-1 font-semibold text-xs">
+                  Kode Mata Pelajaran (Opsional)
+                </label>
+                <input
+                  type="text"
+                  value={newSubCode}
+                  onChange={(e) => setNewSubCode(e.target.value.toUpperCase())}
+                  placeholder="Contoh: AI-101 / FIS-01"
+                  className="w-full px-3.5 py-2 rounded-lg bg-surface-container-low text-sm font-mono border border-outline-variant/30 focus:outline-none focus:ring-2 focus:ring-secondary text-on-surface"
+                />
+              </div>
+
+              <div>
+                <label className="block font-label-md text-on-surface-variant mb-1 font-semibold text-xs">
+                  Jenjang Relevan
+                </label>
+                <select
+                  value={newSubLevel}
+                  onChange={(e) => setNewSubLevel(e.target.value)}
+                  className="w-full px-3.5 py-2 rounded-lg bg-surface-container-low text-xs font-semibold border border-outline-variant/30 text-on-surface"
+                >
+                  <option value="Semua">Semua Jenjang</option>
+                  <option value="SMP">SMP (Sekolah Menengah Pertama)</option>
+                  <option value="SMA / SMU">SMA / SMU</option>
+                  <option value="SMK">SMK (Kejuruan)</option>
+                  <option value="Perguruan Tinggi">Perguruan Tinggi (Diploma/S1/S2)</option>
+                </select>
+                <p className="text-[11px] text-on-surface-variant mt-1">
+                  Mata pelajaran ini akan diprioritaskan saat menyusun ujian pada jenjang tersebut.
+                </p>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-outline-variant/20">
+                <button
+                  type="button"
+                  onClick={() => setIsSubjectModalOpen(false)}
+                  className="px-4 py-2 rounded-lg bg-surface-container hover:bg-surface-container-high text-xs font-semibold text-primary"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-lg bg-secondary hover:bg-secondary/90 text-on-secondary text-xs font-bold shadow-sm"
+                >
+                  Simpan &amp; Terapkan
+                </button>
+              </div>
+            </form>
+          </DialogPanel>
+        </div>
+      </Dialog>
     </DashboardShell>
   );
 }
