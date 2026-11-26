@@ -10,7 +10,33 @@ import {
   fetchExamsFromSupabase,
   syncExamToSupabase,
 } from "@/lib/supabase/dbSync";
-import { type ExamQuestion, useExamStore } from "@/store/examStore";
+import {
+  type ExamItem,
+  type ExamQuestion,
+  useExamStore,
+} from "@/store/examStore";
+
+export function detectInstitutionLevel(inst?: string | null): string {
+  if (!inst) return "SMP";
+  const s = inst.toLowerCase();
+  if (s.includes("smp") || s.includes("mts") || s.includes("menengah pertama")) return "SMP";
+  if (s.includes("smk") || s.includes("mak") || s.includes("kejuruan")) return "SMK";
+  if (s.includes("sma") || s.includes("smu") || s.includes("aliyah") || s.includes("ma ")) return "SMA / SMU";
+  if (
+    s.includes("universitas") ||
+    s.includes("institut") ||
+    s.includes("politeknik") ||
+    s.includes("kampus") ||
+    s.includes("fakultas") ||
+    s.includes("akademi") ||
+    s.includes("perguruan tinggi") ||
+    s.includes("stie") ||
+    s.includes("stmik")
+  ) {
+    return "Perguruan Tinggi";
+  }
+  return "SMP";
+}
 
 export function ExamBuilderView({ examId }: { examId?: string }) {
   const { exams, addOrUpdateExam, setExams } = useExamStore();
@@ -20,13 +46,19 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
   );
   const existing = examId ? exams.find((e) => e.id === examId) : undefined;
 
+  const userEditedLevelRef = useRef(Boolean(existing?.level));
+  const detectedLevel = detectInstitutionLevel(profile.institution);
+
   const [id] = useState(
     () => existing?.id ?? `ex-${Math.floor(400 + Math.random() * 500)}`
   );
   const [title, setTitle] = useState(
     existing?.title ?? "Ujian Baru — Evaluasi Kompetensi"
   );
-  const [level, setLevel] = useState(existing?.level ?? "SMP, SMU/SMK & S1");
+  const [level, setLevel] = useState(existing?.level ?? detectedLevel);
+  const [semester, setSemester] = useState(
+    existing?.semester ?? "Semester 1 (Ganjil)"
+  );
   const [className, setClassName] = useState(existing?.className ?? "");
   const [subject, setSubject] = useState(existing?.subject ?? "");
   const [duration, setDuration] = useState(existing?.durationMinutes ?? 90);
@@ -54,6 +86,13 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
   const [validationError, setValidationError] = useState<string | null>(null);
   const [publishedMsg, setPublishedMsg] = useState<string | null>(null);
 
+  // Auto-adjust level to teacher's institution if this is a new exam and user hasn't explicitly customized it
+  useEffect(() => {
+    if (!existing && !userEditedLevelRef.current && profile.institution) {
+      setLevel(detectInstitutionLevel(profile.institution));
+    }
+  }, [profile.institution, existing]);
+
   // A builder opened directly by URL must use the current remote question bank,
   // not only the last Zustand-persisted snapshot in this browser.
   useEffect(() => {
@@ -66,6 +105,7 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
       if (!remoteExam) return;
       setTitle(remoteExam.title);
       setLevel(remoteExam.level);
+      if (remoteExam.semester) setSemester(remoteExam.semester);
       setClassName(remoteExam.className ?? "");
       setSubject(remoteExam.subject ?? "");
       setDuration(remoteExam.durationMinutes);
@@ -209,14 +249,15 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
       return;
     }
 
-    const payload = {
+    const payload: ExamItem = {
       id,
       title,
       level,
+      semester,
       className: className.trim(),
       subject: subject.trim(),
-      institution: profile.institution,
-      scheduleLabel: status === "Published" ? "TERJADWAL • AKTIF" : "DRAFT",
+      institution: profile.institution || existing?.institution,
+      scheduleLabel: `${semester} • ${status === "Published" ? "TERJADWAL • AKTIF" : "DRAFT"}`,
       durationMinutes: duration,
       proctoring,
       randomize,
@@ -577,15 +618,50 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
               />
             </div>
             <div>
-              <label className="block font-label-md text-on-surface-variant mb-1">
-                Jenjang Pendidikan
-              </label>
-              <input
-                type="text"
+              <div className="flex items-center justify-between mb-1">
+                <label className="block font-label-md text-on-surface-variant">
+                  Jenjang Pendidikan
+                </label>
+                {profile.institution && (
+                  <span className="text-[10px] text-secondary font-semibold bg-secondary-fixed/50 px-1.5 py-0.5 rounded">
+                    Otomatis: {detectInstitutionLevel(profile.institution)}
+                  </span>
+                )}
+              </div>
+              <select
                 value={level}
-                onChange={(e) => setLevel(e.target.value)}
-                className="w-full px-3.5 py-2 rounded-lg bg-surface-container-low text-sm"
-              />
+                onChange={(e) => {
+                  userEditedLevelRef.current = true;
+                  setLevel(e.target.value);
+                }}
+                className="w-full px-3.5 py-2 rounded-lg bg-surface-container-low text-sm font-semibold"
+              >
+                <option value="SMP">SMP (Sekolah Menengah Pertama / MTs)</option>
+                <option value="SMA / SMU">SMA / SMU (Sekolah Menengah Atas / MA)</option>
+                <option value="SMK">SMK (Sekolah Menengah Kejuruan / MAK)</option>
+                <option value="Perguruan Tinggi">Perguruan Tinggi (Diploma / S1 / S2)</option>
+                <option value="SMP, SMU/SMK & S1">Semua Jenjang (Lintas Institusi)</option>
+              </select>
+              {profile.institution && (
+                <p className="text-[11px] text-on-surface-variant mt-1">
+                  Disesuaikan otomatis dengan instansi Anda: <strong>{profile.institution}</strong>
+                </p>
+              )}
+            </div>
+
+            <div>
+              <label className="block font-label-md text-on-surface-variant mb-1">
+                Pilihan Semester
+              </label>
+              <select
+                value={semester}
+                onChange={(e) => setSemester(e.target.value)}
+                className="w-full px-3.5 py-2 rounded-lg bg-surface-container-low text-sm font-semibold"
+              >
+                <option value="Semester 1 (Ganjil)">Semester 1 (Ganjil / Gasal)</option>
+                <option value="Semester 2 (Genap)">Semester 2 (Genap)</option>
+                <option value="Semester Pendek / Antara">Semester Pendek / Antara</option>
+              </select>
             </div>
             <div>
               <label className="block font-label-md text-on-surface-variant mb-1">

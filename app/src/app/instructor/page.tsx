@@ -186,6 +186,11 @@ export default function InstructorDashboardPage() {
                       <span className="px-2 py-0.5 rounded bg-surface-container-lowest text-[11px] font-semibold text-primary">
                         {exam.level}
                       </span>
+                      {exam.semester && (
+                        <span className="px-2 py-0.5 rounded bg-secondary-fixed text-[11px] font-bold text-on-secondary-fixed">
+                          {exam.semester}
+                        </span>
+                      )}
                       <span
                         className={`px-2 py-0.5 rounded text-[11px] font-bold ${
                           exam.status === "Published"

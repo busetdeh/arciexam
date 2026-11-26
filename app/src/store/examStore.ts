@@ -26,6 +26,7 @@ export interface ExamItem {
   id: string;
   title: string;
   level: string;
+  semester?: string;
   institution?: string;
   className?: string;
   subject?: string;
@@ -163,7 +164,8 @@ const INITIAL_EXAMS: ExamItem[] = [
   {
     id: "ex-101",
     title: "Asesmen Sumatif Matematika & Logika Digital",
-    level: "SMP Kelas VII, VIII & IX",
+    level: "SMP",
+    semester: "Semester 1 (Ganjil)",
     institution: "SMPN 1 Cilegon",
     scheduleLabel: "HARI INI • AKTIF",
     durationMinutes: 60,
@@ -176,7 +178,8 @@ const INITIAL_EXAMS: ExamItem[] = [
   {
     id: "ex-301",
     title: "Algoritma & Struktur Data / Informatika XII",
-    level: "SMP, SMU/SMK & S1",
+    level: "SMA / SMU",
+    semester: "Semester 1 (Ganjil)",
     scheduleLabel: "HARI INI • 09:00 WIB",
     durationMinutes: 90,
     proctoring: true,
@@ -188,7 +191,8 @@ const INITIAL_EXAMS: ExamItem[] = [
   {
     id: "ex-205",
     title: "Matematika Peminatan: Kalkulus & Vektor",
-    level: "SMA / SMU Kelas XI",
+    level: "SMA / SMU",
+    semester: "Semester 1 (Ganjil)",
     institution: "SMAN 1 Jakarta",
     scheduleLabel: "BESOK • 13:30 WIB",
     durationMinutes: 120,
@@ -201,7 +205,8 @@ const INITIAL_EXAMS: ExamItem[] = [
   {
     id: "ex-109",
     title: "Ujian Tengah Semester IPA Terpadu",
-    level: "SMP Kelas IX",
+    level: "SMP",
+    semester: "Semester 2 (Genap)",
     institution: "SMPN 1 Cilegon",
     scheduleLabel: "SELESAI",
     durationMinutes: 60,

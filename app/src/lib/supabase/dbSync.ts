@@ -52,6 +52,11 @@ export async function fetchExamsFromSupabase(): Promise<ExamItem[] | null> {
       id: r.id,
       title: r.title,
       level: r.level,
+      semester:
+        r.semester ??
+        (r.schedule_label?.includes("Semester")
+          ? r.schedule_label.split("•")[0].trim()
+          : "Semester 1 (Ganjil)"),
       institution: r.institution ?? undefined,
       className: r.class_name ?? undefined,
       subject: r.subject ?? undefined,
