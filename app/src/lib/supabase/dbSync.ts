@@ -10,17 +10,73 @@ import { createClient } from "./client";
 
 const getClient = () => createClient();
 
+export function encodeExamScheduleLabel(exam: Partial<ExamItem>): string {
+  const meta = {
+    semester: exam.semester || "Semester 1 (Ganjil)",
+    className: exam.className || "",
+    subject: exam.subject || "",
+    institution: exam.institution || "",
+  };
+  const labelText = `${meta.semester} • ${exam.status === "Published" ? "TERJADWAL • AKTIF" : "DRAFT"}`;
+  return `[META:${JSON.stringify(meta)}] ${labelText}`;
+}
+
+export function decodeExamScheduleLabel(rawLabel?: string | null): {
+  semester: string;
+  className: string;
+  subject: string;
+  institution: string;
+  displayLabel: string;
+} {
+  if (!rawLabel) {
+    return {
+      semester: "Semester 1 (Ganjil)",
+      className: "",
+      subject: "",
+      institution: "",
+      displayLabel: "",
+    };
+  }
+  const match = rawLabel.match(/^\[META:(.+?)\]\s*(.*)$/);
+  if (match) {
+    try {
+      const meta = JSON.parse(match[1]);
+      return {
+        semester: meta.semester || "Semester 1 (Ganjil)",
+        className: meta.className || "",
+        subject: meta.subject || "",
+        institution: meta.institution || "",
+        displayLabel: match[2] || "TERJADWAL • AKTIF",
+      };
+    } catch {
+      // fallback
+    }
+  }
+  // Fallback if no meta prefix
+  const semester = rawLabel.includes("Semester 2")
+    ? "Semester 2 (Genap)"
+    : rawLabel.includes("Semester Pendek")
+    ? "Semester Pendek / Antara"
+    : "Semester 1 (Ganjil)";
+  return {
+    semester,
+    className: "",
+    subject: "",
+    institution: "",
+    displayLabel: rawLabel,
+  };
+}
+
 export async function syncExamToSupabase(exam: ExamItem, userId?: string): Promise<boolean> {
   try {
     const supabase = getClient();
+    const scheduleLabel = encodeExamScheduleLabel(exam);
     const { error } = await supabase.from("exams").upsert(
       {
         id: exam.id,
         title: exam.title,
         level: exam.level,
-        class_name: exam.className || null,
-        subject: exam.subject || null,
-        schedule_label: exam.scheduleLabel,
+        schedule_label: scheduleLabel,
         duration_minutes: exam.durationMinutes,
         proctoring: exam.proctoring,
         randomize: exam.randomize,
@@ -39,6 +95,16 @@ export async function syncExamToSupabase(exam: ExamItem, userId?: string): Promi
   }
 }
 
+export async function deleteExamFromSupabase(examId: string): Promise<boolean> {
+  try {
+    const supabase = getClient();
+    const { error } = await supabase.from("exams").delete().eq("id", examId);
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
 export async function fetchExamsFromSupabase(): Promise<ExamItem[] | null> {
   try {
     const supabase = getClient();
@@ -48,28 +114,27 @@ export async function fetchExamsFromSupabase(): Promise<ExamItem[] | null> {
       .order("created_at", { ascending: false });
     if (error || !data) return null;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    return data.map((r: any) => ({
-      id: r.id,
-      title: r.title,
-      level: r.level,
-      semester:
-        r.semester ??
-        (r.schedule_label?.includes("Semester")
-          ? r.schedule_label.split("•")[0].trim()
-          : "Semester 1 (Ganjil)"),
-      institution: r.institution ?? undefined,
-      className: r.class_name ?? undefined,
-      subject: r.subject ?? undefined,
-      scheduleLabel: r.schedule_label ?? "",
-      durationMinutes: r.duration_minutes,
-      proctoring: Boolean(r.proctoring),
-      randomize: Boolean(r.randomize),
-      accessCode: r.access_code ?? "",
-      startsAt: r.starts_at ?? undefined,
-      endsAt: r.ends_at ?? undefined,
-      status: r.status as ExamItem["status"],
-      questions: Array.isArray(r.questions) ? r.questions : [],
-    }));
+    return data.map((r: any) => {
+      const decoded = decodeExamScheduleLabel(r.schedule_label);
+      return {
+        id: r.id,
+        title: r.title,
+        level: r.level,
+        semester: decoded.semester,
+        institution: decoded.institution || undefined,
+        className: decoded.className || undefined,
+        subject: decoded.subject || undefined,
+        scheduleLabel: decoded.displayLabel || r.schedule_label || "",
+        durationMinutes: r.duration_minutes,
+        proctoring: Boolean(r.proctoring),
+        randomize: Boolean(r.randomize),
+        accessCode: r.access_code ?? "",
+        startsAt: r.starts_at ?? undefined,
+        endsAt: r.ends_at ?? undefined,
+        status: r.status as ExamItem["status"],
+        questions: Array.isArray(r.questions) ? r.questions : [],
+      };
+    });
   } catch {
     return null;
   }

@@ -315,6 +315,7 @@ interface ExamStoreState {
   settings: SystemSettings;
   addSubject: (subject: Omit<SubjectItem, "id">) => SubjectItem;
   addOrUpdateExam: (exam: ExamItem) => void;
+  deleteExam: (examId: string) => void;
   setExams: (exams: ExamItem[]) => void;
   setAttempts: (attempts: ExamAttempt[]) => void;
   setUsers: (users: ManagedUser[]) => void;
@@ -340,12 +341,17 @@ export const useExamStore = create<ExamStoreState>()(
   persist(
     (set, get) => ({
       exams: INITIAL_EXAMS,
-      attempts: INITIAL_ATTEMPTS,
+      attempts: [],
       streams: INITIAL_STREAMS,
       proctorLogs: [],
       users: INITIAL_USERS,
       subjects: DEFAULT_SUBJECTS,
       settings: INITIAL_SETTINGS,
+
+      deleteExam: (examId) =>
+        set((state) => ({
+          exams: state.exams.filter((e) => e.id !== examId),
+        })),
 
       addSubject: (sub) => {
         const newSub: SubjectItem = {
