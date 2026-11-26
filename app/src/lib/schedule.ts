@@ -2,6 +2,14 @@
  * Utility functions for exam schedule and duration calculations.
  */
 
+export function toLocalDatetimeInputString(dateStrOrObj?: string | Date | null): string {
+  if (!dateStrOrObj) return "";
+  const d = typeof dateStrOrObj === "string" ? new Date(dateStrOrObj) : dateStrOrObj;
+  if (isNaN(d.getTime())) return "";
+  const pad = (n: number) => n.toString().padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 export function calculateEndsAt(startsAtStr: string, durationMinutes: number): string {
   if (!startsAtStr || !durationMinutes || isNaN(durationMinutes) || durationMinutes <= 0) {
     return "";
@@ -10,12 +18,5 @@ export function calculateEndsAt(startsAtStr: string, durationMinutes: number): s
   if (isNaN(startDate.getTime())) return "";
   const endDate = new Date(startDate.getTime() + durationMinutes * 60 * 1000);
 
-  const pad = (n: number) => n.toString().padStart(2, "0");
-  const year = endDate.getFullYear();
-  const month = pad(endDate.getMonth() + 1);
-  const day = pad(endDate.getDate());
-  const hours = pad(endDate.getHours());
-  const minutes = pad(endDate.getMinutes());
-
-  return `${year}-${month}-${day}T${hours}:${minutes}`;
+  return toLocalDatetimeInputString(endDate);
 }

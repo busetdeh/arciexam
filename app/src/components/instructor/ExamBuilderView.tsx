@@ -11,7 +11,7 @@ import {
   fetchExamsFromSupabase,
   syncExamToSupabase,
 } from "@/lib/supabase/dbSync";
-import { calculateEndsAt } from "@/lib/schedule";
+import { calculateEndsAt, toLocalDatetimeInputString } from "@/lib/schedule";
 import {
   parseQuestionsFromCsv,
   parseQuestionsFromWorkbook,
@@ -126,15 +126,26 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
   const [accessCode, setAccessCode] = useState(
     existing?.accessCode ?? "ARCI-NEW"
   );
-  const [startsAt, setStartsAt] = useState(
-    existing?.startsAt ? existing.startsAt.slice(0, 16) : ""
-  );
-  const [endsAt, setEndsAt] = useState(
-    existing?.endsAt ? existing.endsAt.slice(0, 16) : ""
+  const initialStartsAt = toLocalDatetimeInputString(existing?.startsAt);
+  const initialDuration = existing?.durationMinutes ?? 90;
+  const initialEndsAt = existing?.endsAt
+    ? toLocalDatetimeInputString(existing.endsAt)
+    : initialStartsAt && initialDuration > 0
+    ? calculateEndsAt(initialStartsAt, initialDuration)
+    : "";
+
+  const [startsAt, setStartsAt] = useState(initialStartsAt);
+  const [endsAt, setEndsAt] = useState(initialEndsAt);
+  const [autoEndsAt, setAutoEndsAt] = useState(
+    !existing?.endsAt ||
+      (initialStartsAt &&
+        calculateEndsAt(initialStartsAt, initialDuration) ===
+          toLocalDatetimeInputString(existing?.endsAt))
   );
   const [questions, setQuestions] = useState<ExamQuestion[]>(
-    existing?.questions ?? exams[0].questions.slice(0, 3)
+    existing?.questions ?? []
   );
+  const [showAddForm, setShowAddForm] = useState(false);
   const [newPrompt, setNewPrompt] = useState("");
   const newPromptRef = useRef<HTMLInputElement>(null);
   const [newType, setNewType] = useState<"pilihan-ganda" | "esai" | "numerik">(
@@ -191,7 +202,10 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
     setDuration(newDuration);
     if (startsAt && newDuration > 0) {
       const autoEnd = calculateEndsAt(startsAt, newDuration);
-      if (autoEnd) setEndsAt(autoEnd);
+      if (autoEnd) {
+        setEndsAt(autoEnd);
+        setAutoEndsAt(true);
+      }
     }
   }
 
@@ -199,9 +213,22 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
     setStartsAt(newStartsAt);
     if (newStartsAt && duration > 0) {
       const autoEnd = calculateEndsAt(newStartsAt, duration);
-      if (autoEnd) setEndsAt(autoEnd);
+      if (autoEnd) {
+        setEndsAt(autoEnd);
+        setAutoEndsAt(true);
+      }
     }
   }
+
+  // Reactive effect to keep endsAt synchronized automatically whenever startsAt or duration changes
+  useEffect(() => {
+    if (autoEndsAt && startsAt && duration > 0) {
+      const autoEnd = calculateEndsAt(startsAt, duration);
+      if (autoEnd && autoEnd !== endsAt) {
+        setEndsAt(autoEnd);
+      }
+    }
+  }, [startsAt, duration, autoEndsAt, endsAt]);
 
   // Current class options based on active level
   const classOptions = getClassOptionsForLevel(level);
@@ -231,8 +258,20 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
       setProctoring(remoteExam.proctoring);
       setRandomize(remoteExam.randomize);
       setAccessCode(remoteExam.accessCode);
-      setStartsAt(remoteExam.startsAt?.slice(0, 16) ?? "");
-      setEndsAt(remoteExam.endsAt?.slice(0, 16) ?? "");
+      const localStartsAt = toLocalDatetimeInputString(remoteExam.startsAt);
+      const localEndsAt = remoteExam.endsAt
+        ? toLocalDatetimeInputString(remoteExam.endsAt)
+        : localStartsAt && remoteExam.durationMinutes > 0
+        ? calculateEndsAt(localStartsAt, remoteExam.durationMinutes)
+        : "";
+
+      setStartsAt(localStartsAt);
+      setEndsAt(localEndsAt);
+      setAutoEndsAt(
+        !remoteExam.endsAt ||
+          (localStartsAt &&
+            calculateEndsAt(localStartsAt, remoteExam.durationMinutes) === localEndsAt)
+      );
       setQuestions(remoteExam.questions);
     });
     return () => {
@@ -408,6 +447,7 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
     ]);
     setNewPrompt("");
     setEditingId(qId);
+    setShowAddForm(false);
   }
 
   async function saveExam(status: "Draft" | "Published") {
@@ -1027,6 +1067,7 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
                   type="datetime-local"
                   value={startsAt}
                   onChange={(e) => handleStartsAtChange(e.target.value)}
+                  onInput={(e) => handleStartsAtChange((e.target as HTMLInputElement).value)}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-surface-container-low text-xs sm:text-sm border border-outline-variant/30 focus:outline-none focus:ring-2 focus:ring-secondary"
                 />
                 <p className="text-[11px] text-on-surface-variant mt-1">
@@ -1043,26 +1084,38 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
                     <button
                       type="button"
                       onClick={() => {
+                        setAutoEndsAt(true);
                         const autoEnd = calculateEndsAt(startsAt, duration);
                         if (autoEnd) setEndsAt(autoEnd);
                       }}
-                      className="text-[10px] text-secondary font-semibold hover:underline flex items-center gap-1 bg-secondary-fixed/40 px-2 py-0.5 rounded"
-                      title="Hitung ulang otomatis berdasarkan jadwal mulai + durasi pengerjaan"
+                      className={`text-[10px] font-semibold flex items-center gap-1 px-2 py-0.5 rounded transition-all cursor-pointer ${
+                        autoEndsAt
+                          ? "bg-secondary text-on-secondary shadow-xs"
+                          : "bg-surface-container text-secondary hover:bg-secondary-fixed/50 hover:underline"
+                      }`}
+                      title="Hitung otomatis berdasarkan jadwal mulai + durasi pengerjaan"
                     >
-                      ⚡ Otomatis ({duration}m)
+                      ⚡ {autoEndsAt ? `Otomatis (+${duration}m)` : `Sinkronkan Otomatis (+${duration}m)`}
                     </button>
                   )}
                 </div>
                 <input
                   type="datetime-local"
                   value={endsAt}
-                  onChange={(e) => setEndsAt(e.target.value)}
+                  onChange={(e) => {
+                    setAutoEndsAt(false);
+                    setEndsAt(e.target.value);
+                  }}
+                  onInput={(e) => {
+                    setAutoEndsAt(false);
+                    setEndsAt((e.target as HTMLInputElement).value);
+                  }}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-surface-container-low text-xs sm:text-sm border border-outline-variant/30 focus:outline-none focus:ring-2 focus:ring-secondary"
                 />
                 <p className="text-[11px] text-on-surface-variant mt-1">
-                  {startsAt && duration > 0 ? (
+                  {startsAt && duration > 0 && endsAt ? (
                     <span className="text-secondary font-medium">
-                      ✓ Otomatis terhitung: Mulai + {duration} menit. Guru tetap dapat mengubahnya bila memerlukan toleransi waktu tambahan.
+                      ✓ Batas akhir: Mulai + {duration} menit ({autoEndsAt ? "otomatis tersinkron" : "kustom pengawas"}). Pintu ruang ujian ditutup setelah waktu ini.
                     </span>
                   ) : (
                     "Pintu masuk ruang ujian ditutup setelah waktu ini berlalu."
@@ -1142,32 +1195,23 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
                   Langkah 3 dari 4
                 </span>
                 <h2 className="font-headline-sm text-primary font-bold text-lg sm:text-xl">
-                  Penyusunan Butir Soal ({questions.length} Butir)
+                  Daftar Butir Soal ({questions.length} Butir)
                 </h2>
                 <p className="text-xs sm:text-sm text-on-surface-variant">
-                  Total Nilai: <strong className="text-primary">{totalPoints} Poin</strong> • Buat soal langsung atau impor dari berkas QTI 2.1.
+                  Total Nilai: <strong className="text-primary">{totalPoints} Poin</strong> • Tinjau seluruh soal yang telah dimasukkan, ubah urutan, atau tambahkan butir soal baru.
                 </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => downloadQuestionTemplateExcel()}
-                  className="px-3 py-1.5 rounded-xl bg-surface-container hover:bg-surface-container-high text-primary text-xs font-semibold border border-outline-variant/30 flex items-center gap-1.5 transition-colors shadow-sm"
-                  title="Unduh berkas template Excel (.xlsx) untuk diisi di Microsoft Excel"
+                  onClick={() => setShowAddForm(!showAddForm)}
+                  className="px-4 py-2 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-xs font-bold shadow-sm transition-colors flex items-center gap-1.5"
                 >
-                  📊 Unduh Template Excel
+                  <span>{showAddForm ? "✕ Tutup Form Input" : "+ Tambah Butir Soal Baru"}</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => downloadQuestionTemplateCsv()}
-                  className="px-3 py-1.5 rounded-xl bg-surface-container hover:bg-surface-container-high text-primary text-xs font-semibold border border-outline-variant/30 flex items-center gap-1.5 transition-colors shadow-sm"
-                  title="Unduh berkas template CSV untuk diisi di Excel / Google Sheets"
-                >
-                  📄 Unduh Template CSV
-                </button>
-                <label className="px-3.5 py-1.5 rounded-xl bg-secondary hover:bg-secondary/90 text-on-secondary text-xs font-bold cursor-pointer transition-colors shadow-sm flex items-center gap-1.5">
-                  📥 Impor Berkas Soal
+                <label className="px-3.5 py-2 rounded-xl bg-secondary hover:bg-secondary/90 text-on-secondary text-xs font-bold cursor-pointer transition-colors shadow-sm flex items-center gap-1.5">
+                  📥 Impor Berkas (Excel / CSV)
                   <input
                     type="file"
                     accept=".csv,.xlsx,.xls,.json,.xml,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,application/xml,text/xml,application/json"
@@ -1175,6 +1219,22 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
                     className="hidden"
                   />
                 </label>
+                <button
+                  type="button"
+                  onClick={() => downloadQuestionTemplateExcel()}
+                  className="px-3 py-2 rounded-xl bg-surface-container hover:bg-surface-container-high text-primary text-xs font-semibold border border-outline-variant/30 flex items-center gap-1.5 transition-colors shadow-sm"
+                  title="Unduh berkas template Excel (.xlsx) untuk diisi di Microsoft Excel"
+                >
+                  📊 Template Excel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => downloadQuestionTemplateCsv()}
+                  className="px-3 py-2 rounded-xl bg-surface-container hover:bg-surface-container-high text-primary text-xs font-semibold border border-outline-variant/30 flex items-center gap-1.5 transition-colors shadow-sm"
+                  title="Unduh berkas template CSV untuk diisi di Excel / Google Sheets"
+                >
+                  📄 Template CSV
+                </button>
               </div>
             </div>
 
@@ -1219,58 +1279,116 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
               </div>
             </details>
 
-            {/* Fast Question Creator Bar */}
-            <div className="p-4 rounded-xl bg-surface-container-low border border-outline-variant/30 space-y-3">
-              <span className="text-xs font-bold text-primary block">
-                + Tambah Butir Soal Baru
-              </span>
-              <div className="flex flex-wrap gap-2">
-                <select
-                  value={newType}
-                  onChange={(e) =>
-                    setNewType(
-                      e.target.value as "pilihan-ganda" | "esai" | "numerik"
-                    )
-                  }
-                  className="px-3 py-2 rounded-lg bg-surface-container-lowest text-xs font-semibold border border-outline-variant/30"
-                >
-                  <option value="pilihan-ganda">Pilihan Ganda (Otomatis)</option>
-                  <option value="numerik">Numerik (Angka Pasti)</option>
-                  <option value="esai">Esai (Koreksi Guru)</option>
-                </select>
-                <input
-                  ref={newPromptRef}
-                  type="text"
-                  value={newPrompt}
-                  onChange={(e) => {
-                    setNewPrompt(e.target.value);
-                    if (validationError) setValidationError(null);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      handleAddQuestion();
-                    }
-                  }}
-                  placeholder="Ketik pertanyaan soal di sini lalu tekan Enter..."
-                  className="flex-1 min-w-[240px] px-3.5 py-2 rounded-lg bg-surface-container-lowest text-xs sm:text-sm border border-outline-variant/30 focus:outline-none focus:ring-2 focus:ring-secondary"
-                />
-                <button
-                  type="button"
-                  onClick={handleAddQuestion}
-                  className="px-4 py-2 rounded-lg bg-secondary hover:bg-secondary/90 text-on-secondary text-xs font-bold transition-colors shadow-sm"
-                >
-                  + Tambah Soal
-                </button>
-              </div>
-            </div>
+            {/* Form Input Soal Baru (Hanya tampil saat tombol "+ Tambah Butir Soal Baru" ditekan) */}
+            {showAddForm && (
+              <div className="p-5 rounded-2xl bg-surface-container-low border-2 border-secondary/40 shadow-sm space-y-4 animate-fadeIn">
+                <div className="flex items-center justify-between border-b border-outline-variant/20 pb-3">
+                  <div>
+                    <h3 className="font-bold text-sm text-primary">
+                      Formulir Tambah Butir Soal Baru
+                    </h3>
+                    <p className="text-[11px] text-on-surface-variant">
+                      Ketikkan teks pertanyaan dan tentukan tipe butir soal.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowAddForm(false)}
+                    className="text-xs text-on-surface-variant hover:text-error px-2 py-1 rounded"
+                  >
+                    ✕ Batal
+                  </button>
+                </div>
 
-            {/* Question List Cards */}
+                <div className="flex flex-wrap gap-2.5">
+                  <select
+                    value={newType}
+                    onChange={(e) =>
+                      setNewType(
+                        e.target.value as "pilihan-ganda" | "esai" | "numerik"
+                      )
+                    }
+                    className="px-3.5 py-2.5 rounded-xl bg-surface-container-lowest text-xs font-semibold border border-outline-variant/30 text-primary"
+                  >
+                    <option value="pilihan-ganda">Pilihan Ganda (Otomatis)</option>
+                    <option value="numerik">Numerik (Angka Pasti)</option>
+                    <option value="esai">Esai (Koreksi Guru)</option>
+                  </select>
+                  <input
+                    ref={newPromptRef}
+                    type="text"
+                    value={newPrompt}
+                    onChange={(e) => {
+                      setNewPrompt(e.target.value);
+                      if (validationError) setValidationError(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        handleAddQuestion();
+                      }
+                    }}
+                    placeholder="Ketik pertanyaan soal di sini lalu tekan Simpan..."
+                    className="flex-1 min-w-[240px] px-4 py-2.5 rounded-xl bg-surface-container-lowest text-xs sm:text-sm border border-outline-variant/30 focus:outline-none focus:ring-2 focus:ring-secondary text-primary"
+                    autoFocus
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddQuestion}
+                    className="px-5 py-2.5 rounded-xl bg-secondary hover:bg-secondary/90 text-on-secondary text-xs font-bold transition-colors shadow-sm"
+                  >
+                    + Simpan &amp; Masukkan Soal
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Question List Cards (Daftar semua soal yang sudah dimasukkan ditampilkan langsung) */}
             <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-on-surface-variant">
+                  {questions.length > 0
+                    ? `Daftar Soal Tersimpan (${questions.length} Butir)`
+                    : "Belum Ada Soal"}
+                </span>
+                {questions.length > 0 && !showAddForm && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAddForm(true)}
+                    className="text-xs font-bold text-secondary hover:underline"
+                  >
+                    + Tambah Soal Lainnya
+                  </button>
+                )}
+              </div>
+
               {questions.length === 0 ? (
-                <div className="p-8 text-center rounded-xl border border-dashed border-outline-variant/40 text-on-surface-variant">
-                  <p className="text-sm font-semibold">Belum ada butir soal pada ujian ini.</p>
-                  <p className="text-xs mt-1">Gunakan formulir di atas atau impor berkas QTI 2.1 untuk menambahkan soal.</p>
+                <div className="py-12 px-6 text-center rounded-2xl bg-surface-container-low border border-dashed border-outline-variant/40 space-y-3">
+                  <div className="text-4xl">📝</div>
+                  <h3 className="font-headline-sm text-primary font-bold text-base sm:text-lg">
+                    Belum Ada Butir Soal yang Dimasukkan
+                  </h3>
+                  <p className="text-xs sm:text-sm text-on-surface-variant max-w-md mx-auto">
+                    Daftar soal untuk ujian ini masih kosong. Silakan gunakan tombol di bawah untuk menambahkan soal secara manual atau impor dari berkas Excel/CSV.
+                  </p>
+                  <div className="pt-2 flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowAddForm(true)}
+                      className="px-5 py-2.5 rounded-xl bg-primary hover:bg-primary-container text-on-primary font-label-lg text-xs font-bold transition-colors shadow-sm"
+                    >
+                      + Tambah Soal Pertama
+                    </button>
+                    <label className="px-4 py-2.5 rounded-xl bg-surface-container hover:bg-surface-container-high text-primary font-label-lg text-xs font-semibold cursor-pointer border border-outline-variant/30 transition-colors">
+                      📥 Impor dari Excel / CSV
+                      <input
+                        type="file"
+                        accept=".csv,.xlsx,.xls,.json,.xml,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,application/xml,text/xml,application/json"
+                        onChange={handleImportFile}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
                 </div>
               ) : (
                 questions.map((q, idx) => {
@@ -1359,6 +1477,47 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
                       <p className="text-xs sm:text-sm font-medium text-primary mt-2">
                         {q.prompt}
                       </p>
+
+                      {/* Preview Opsi Jawaban saat tidak dalam mode edit */}
+                      {!isEditing && q.type === "pilihan-ganda" && q.options.length > 0 && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2.5 pt-2.5 border-t border-outline-variant/10 text-xs">
+                          {q.options.map((opt) => {
+                            const isCorrect = q.correctOption === opt.id;
+                            return (
+                              <div
+                                key={opt.id}
+                                className={`px-2.5 py-1.5 rounded-lg border text-xs flex items-center gap-2 ${
+                                  isCorrect
+                                    ? "bg-secondary-fixed/30 border-secondary/40 font-semibold text-primary"
+                                    : "bg-surface-container-lowest border-outline-variant/20 text-on-surface-variant"
+                                }`}
+                              >
+                                <span
+                                  className={`w-5 h-5 rounded flex items-center justify-center text-[10px] font-bold ${
+                                    isCorrect
+                                      ? "bg-secondary text-on-secondary"
+                                      : "bg-surface-container text-on-surface-variant"
+                                  }`}
+                                >
+                                  {opt.id}
+                                </span>
+                                <span className="flex-1 truncate">{opt.title || "—"}</span>
+                                {isCorrect && (
+                                  <span className="text-[10px] text-secondary font-bold">
+                                    ✓ Kunci Benar
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {!isEditing && q.type === "numerik" && (
+                        <div className="mt-2 text-xs text-on-surface-variant font-mono bg-surface-container-lowest px-2.5 py-1.5 rounded-lg border border-outline-variant/20 inline-block">
+                          Kunci Jawaban: <strong className="text-primary">{q.correctOption || "—"}</strong>
+                        </div>
+                      )}
 
                       {/* Detail Editor saat mode edit aktif */}
                       {isEditing && (

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calculateEndsAt } from "@/lib/schedule";
+import { calculateEndsAt, toLocalDatetimeInputString } from "@/lib/schedule";
 
 describe("calculateEndsAt", () => {
   it("calculates exact end time for a given start time and duration", () => {
@@ -18,5 +18,14 @@ describe("calculateEndsAt", () => {
     expect(calculateEndsAt("", 90)).toBe("");
     expect(calculateEndsAt("2026-11-30T07:40", 0)).toBe("");
     expect(calculateEndsAt("invalid-date", 90)).toBe("");
+  });
+});
+
+describe("toLocalDatetimeInputString", () => {
+  it("converts Date and strings properly", () => {
+    expect(toLocalDatetimeInputString("")).toBe("");
+    expect(toLocalDatetimeInputString(null)).toBe("");
+    expect(toLocalDatetimeInputString(undefined)).toBe("");
+    expect(toLocalDatetimeInputString("2026-11-30T07:40")).toBe("2026-11-30T07:40");
   });
 });
