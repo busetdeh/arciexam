@@ -13,6 +13,12 @@ import {
 } from "@/lib/supabase/dbSync";
 import { calculateEndsAt } from "@/lib/schedule";
 import {
+  parseQuestionsFromCsv,
+  parseQuestionsFromWorkbook,
+  downloadQuestionTemplateCsv,
+  downloadQuestionTemplateExcel,
+} from "@/lib/csvQuestions";
+import {
   type ExamItem,
   type ExamQuestion,
   useExamStore,
@@ -302,26 +308,73 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
     setEditingId(newQ.id);
   }
 
-  function handleImportQti(e: React.ChangeEvent<HTMLInputElement>) {
+  function handleImportFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
+
+    const fname = file.name.toLowerCase();
+
+    if (fname.endsWith(".xlsx") || fname.endsWith(".xls")) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const buffer = reader.result as ArrayBuffer;
+          const imported = parseQuestionsFromWorkbook(buffer);
+          if (imported.length > 0) {
+            setQuestions((prev) => [...prev, ...imported]);
+            setPublishedMsg(
+              `${imported.length} butir soal berhasil diimpor dari file Excel (${file.name})!`
+            );
+            setValidationError(null);
+          } else {
+            setValidationError("Tidak ada butir soal yang valid ditemukan di file Excel.");
+          }
+        } catch {
+          setValidationError("Gagal membaca file Excel. Pastikan format kolom sesuai template.");
+        }
+      };
+      reader.readAsArrayBuffer(file);
+      e.target.value = "";
+      return;
+    }
+
+    // Read as text for CSV, TXT, XML, JSON
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const imported = parseQtiImport(String(reader.result));
+        const text = String(reader.result);
+        let imported: ExamQuestion[] = [];
+
+        if (fname.endsWith(".csv") || fname.endsWith(".txt")) {
+          imported = parseQuestionsFromCsv(text);
+        } else if (fname.endsWith(".xml") || fname.endsWith(".json")) {
+          imported = parseQtiImport(text);
+        } else {
+          // Auto detect format
+          if (text.includes("<assessmentItem") || text.includes("<qti-")) {
+            imported = parseQtiImport(text);
+          } else {
+            imported = parseQuestionsFromCsv(text);
+          }
+        }
+
         if (imported.length > 0) {
           setQuestions((prev) => [...prev, ...imported]);
           setPublishedMsg(
-            `${imported.length} soal berhasil diimpor dari QTI 2.1 (XML/JSON).`
+            `${imported.length} butir soal berhasil diimpor dari ${file.name}!`
           );
+          setValidationError(null);
         } else {
-          setValidationError("Tidak ada butir soal yang ditemukan di berkas QTI.");
+          setValidationError(
+            `Tidak ada butir soal yang berhasil diproses dari ${file.name}. Silakan gunakan template CSV/Excel yang disediakan.`
+          );
         }
       } catch {
-        setValidationError("Format berkas QTI 2.1 XML/JSON tidak valid.");
+        setValidationError("Format berkas tidak valid atau rusak.");
       }
     };
     reader.readAsText(file);
+    e.target.value = "";
   }
 
   function handleAddQuestion() {
@@ -1096,18 +1149,75 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
                 </p>
               </div>
 
-              <div className="flex items-center gap-2">
-                <label className="px-3.5 py-2 rounded-xl bg-surface-container hover:bg-surface-container-high text-primary text-xs font-bold cursor-pointer transition-colors border border-outline-variant/30 flex items-center gap-1.5">
-                  📥 Impor QTI 2.1 (XML/JSON)
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => downloadQuestionTemplateExcel()}
+                  className="px-3 py-1.5 rounded-xl bg-surface-container hover:bg-surface-container-high text-primary text-xs font-semibold border border-outline-variant/30 flex items-center gap-1.5 transition-colors shadow-sm"
+                  title="Unduh berkas template Excel (.xlsx) untuk diisi di Microsoft Excel"
+                >
+                  📊 Unduh Template Excel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => downloadQuestionTemplateCsv()}
+                  className="px-3 py-1.5 rounded-xl bg-surface-container hover:bg-surface-container-high text-primary text-xs font-semibold border border-outline-variant/30 flex items-center gap-1.5 transition-colors shadow-sm"
+                  title="Unduh berkas template CSV untuk diisi di Excel / Google Sheets"
+                >
+                  📄 Unduh Template CSV
+                </button>
+                <label className="px-3.5 py-1.5 rounded-xl bg-secondary hover:bg-secondary/90 text-on-secondary text-xs font-bold cursor-pointer transition-colors shadow-sm flex items-center gap-1.5">
+                  📥 Impor Berkas Soal
                   <input
                     type="file"
-                    accept=".xml,.json,application/xml,text/xml,application/json"
-                    onChange={handleImportQti}
+                    accept=".csv,.xlsx,.xls,.json,.xml,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,application/xml,text/xml,application/json"
+                    onChange={handleImportFile}
                     className="hidden"
                   />
                 </label>
               </div>
             </div>
+
+            {/* Panduan Format Kolom CSV / Excel untuk Guru */}
+            <details className="p-3.5 rounded-xl bg-surface-container-low border border-outline-variant/30 text-xs text-on-surface-variant">
+              <summary className="font-semibold text-primary cursor-pointer hover:underline flex items-center justify-between">
+                <span>💡 Panduan Format Kolom Excel &amp; CSV untuk Guru</span>
+                <span className="text-[10px] text-secondary font-bold bg-secondary-fixed/50 px-2 py-0.5 rounded">
+                  Format Standar
+                </span>
+              </summary>
+              <div className="mt-2.5 space-y-2 text-[11px] leading-relaxed border-t border-outline-variant/20 pt-2">
+                <p>
+                  Bapak/Ibu Guru dapat menyusun puluhan soal secara cepat di Microsoft Excel atau Google Sheets lalu mengunggahnya ke sini. Kolom-kolom yang didukung:
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                  <div className="p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/20">
+                    <strong className="text-primary font-mono">No, Pertanyaan, Tipe</strong>
+                    <div className="text-[10px] text-on-surface-variant mt-0.5">
+                      Teks soal lengkap. Tipe dapat berupa: <em>Pilihan Ganda</em>, <em>Numerik</em>, atau <em>Esai</em>.
+                    </div>
+                  </div>
+                  <div className="p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/20">
+                    <strong className="text-primary font-mono">Opsi_A, Opsi_B, Opsi_C, Opsi_D, Opsi_E</strong>
+                    <div className="text-[10px] text-on-surface-variant mt-0.5">
+                      Pilihan jawaban untuk soal pilihan ganda (Opsi E opsional). Kosongkan untuk esai/numerik.
+                    </div>
+                  </div>
+                  <div className="p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/20">
+                    <strong className="text-primary font-mono">Kunci</strong>
+                    <div className="text-[10px] text-on-surface-variant mt-0.5">
+                      Huruf kunci jawaban (<code className="font-bold">A</code>, <code className="font-bold">B</code>, <code className="font-bold">C</code>, <code className="font-bold">D</code>, <code className="font-bold">E</code>) atau angka pasti untuk soal numerik.
+                    </div>
+                  </div>
+                  <div className="p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/20">
+                    <strong className="text-primary font-mono">Poin, Pembahasan</strong>
+                    <div className="text-[10px] text-on-surface-variant mt-0.5">
+                      Bobot skor per butir soal (misal: 20) dan catatan pembahasan untuk evaluasi (opsional).
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </details>
 
             {/* Fast Question Creator Bar */}
             <div className="p-4 rounded-xl bg-surface-container-low border border-outline-variant/30 space-y-3">
