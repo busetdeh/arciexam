@@ -13,6 +13,17 @@ export interface DummyAccount {
 export const DUMMY_ACCOUNTS: DummyAccount[] = [
   // Pelajar (SMP, SMA, SMK, Perguruan Tinggi)
   {
+    id: "pelajar-smp-cilegon",
+    name: "Ahmad Fauzan",
+    email: "ahmad.siswa@smpn1cilegon.sch.id",
+    password: "Password123!",
+    role: "mahasiswa",
+    roleLabel: "Siswa / Mahasiswa",
+    unit: "SMPN 1 Cilegon (VII-A)",
+    identifier: "NISN: 0098765431",
+    route: "/student",
+  },
+  {
     id: "pelajar-sma",
     name: "M. Rayhan Al-Farisi",
     email: "rayhan@siswa.sch.id",
@@ -82,6 +93,17 @@ export const DUMMY_ACCOUNTS: DummyAccount[] = [
   },
 
   // Pengawas (Proctor)
+  {
+    id: "proctor-cilegon",
+    name: "Hendra Wijaya, S.Kom.",
+    email: "hendra.proctor@smpn1cilegon.sch.id",
+    password: "Password123!",
+    role: "proctor",
+    roleLabel: "Pengawas",
+    unit: "SMPN 1 Cilegon",
+    identifier: "Proctor ID: PRC-8842",
+    route: "/proctor",
+  },
   {
     id: "proctor-1",
     name: "Hendra Wijaya, S.Kom.",
