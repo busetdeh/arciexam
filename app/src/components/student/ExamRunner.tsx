@@ -973,16 +973,31 @@ export function ExamRunner({ examId }: { examId?: string }) {
             </p>
             {exam.accessCode && (
               <div>
-                <label className="block text-xs font-bold text-primary mb-1">
-                  Masukkan Kode Akses Ujian
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-bold text-primary">
+                    Masukkan Kode Akses Ujian
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setAccessCodeInput(exam.accessCode || "")}
+                    className="text-[11px] text-secondary hover:underline font-semibold flex items-center gap-1"
+                  >
+                    <span>Gunakan Kode:</span>
+                    <strong className="font-mono bg-secondary-fixed text-on-secondary-fixed px-1.5 py-0.5 rounded text-[10px]">
+                      {exam.accessCode}
+                    </strong>
+                  </button>
+                </div>
                 <input
                   type="text"
                   value={accessCodeInput}
                   onChange={(e) => setAccessCodeInput(e.target.value)}
-                  placeholder="Contoh: ARCI-2026"
+                  placeholder={`Contoh: ${exam.accessCode}`}
                   className="w-full px-3.5 py-2 rounded-lg bg-surface-container-low font-mono text-sm focus:outline-none focus:ring-2 focus:ring-secondary"
                 />
+                <p className="text-[11px] text-on-surface-variant mt-1">
+                  Kode sesi resmi: <strong className="font-mono text-primary">{exam.accessCode}</strong> (diberikan oleh pengawas/proctor).
+                </p>
               </div>
             )}
             {submitError && (
