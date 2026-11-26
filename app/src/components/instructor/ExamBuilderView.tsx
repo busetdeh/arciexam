@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Dialog, DialogPanel, DialogTitle } from "@headlessui/react";
 import { getInstructorNav } from "@/app/instructor/nav";
@@ -90,6 +91,7 @@ export function getClassOptionsForLevel(level: string): { label: string; value: 
 }
 
 export function ExamBuilderView({ examId }: { examId?: string }) {
+  const router = useRouter();
   const { exams, addOrUpdateExam, setExams, subjects, addSubject } = useExamStore();
   const { profile } = useAuthUser(
     "Dr. Ratna Dewi, M.Kom.",
@@ -149,16 +151,74 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
   const [questions, setQuestions] = useState<ExamQuestion[]>(
     existing?.questions ?? []
   );
-  const [showAddForm, setShowAddForm] = useState(false);
-  const [newPrompt, setNewPrompt] = useState("");
-  const newPromptRef = useRef<HTMLInputElement>(null);
-  const [newType, setNewType] = useState<"pilihan-ganda" | "esai" | "numerik">(
-    "pilihan-ganda"
-  );
   const [editingId, setEditingId] = useState<string | null>(null);
   const [dragIdx, setDragIdx] = useState<number | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [publishedMsg, setPublishedMsg] = useState<string | null>(null);
+
+  // Modal State for New Question Creation (Dialog Pop-up)
+  const [isAddQuestionModalOpen, setIsAddQuestionModalOpen] = useState(false);
+  const [modalPrompt, setModalPrompt] = useState("");
+  const [modalType, setModalType] = useState<"pilihan-ganda" | "esai" | "numerik">(
+    "pilihan-ganda"
+  );
+  const [modalPoints, setModalPoints] = useState(20);
+  const [modalCorrect, setModalCorrect] = useState("A");
+  const [modalOptions, setModalOptions] = useState([
+    { id: "A", title: "", desc: "" },
+    { id: "B", title: "", desc: "" },
+    { id: "C", title: "", desc: "" },
+    { id: "D", title: "", desc: "" },
+  ]);
+  const [modalError, setModalError] = useState<string | null>(null);
+
+  function handleOpenAddQuestionModal() {
+    setModalPrompt("");
+    setModalType("pilihan-ganda");
+    setModalPoints(20);
+    setModalCorrect("A");
+    setModalOptions([
+      { id: "A", title: "", desc: "" },
+      { id: "B", title: "", desc: "" },
+      { id: "C", title: "", desc: "" },
+      { id: "D", title: "", desc: "" },
+    ]);
+    setModalError(null);
+    setIsAddQuestionModalOpen(true);
+  }
+
+  function handleSaveNewQuestion(e: React.FormEvent) {
+    e.preventDefault();
+    const trimmed = modalPrompt.trim();
+    if (!trimmed) {
+      setModalError("Teks pertanyaan tidak boleh kosong.");
+      return;
+    }
+    const qId = `Q-${Date.now().toString(36)}`;
+    const newQ: ExamQuestion = {
+      id: qId,
+      section: "BAGIAN UTAMA",
+      prompt: trimmed,
+      type: modalType,
+      points: Number(modalPoints) || 10,
+      correctOption:
+        modalType === "pilihan-ganda"
+          ? modalCorrect
+          : modalType === "numerik"
+          ? modalCorrect.trim()
+          : "",
+      options:
+        modalType === "pilihan-ganda"
+          ? modalOptions.map((opt) => ({
+              ...opt,
+              title: opt.title.trim() || `Opsi ${opt.id}`,
+            }))
+          : [],
+    };
+    setQuestions((prev) => [...prev, newQ]);
+    setIsAddQuestionModalOpen(false);
+    setModalError(null);
+  }
 
   // Modal State for New Subject Creation
   const [isSubjectModalOpen, setIsSubjectModalOpen] = useState(false);
@@ -246,11 +306,11 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
 
   // A builder opened directly by URL must use the current remote question bank
   useEffect(() => {
-    if (!examId) return;
     let active = true;
     fetchExamsFromSupabase().then((rows) => {
       if (!active || !rows) return;
       setExams(rows);
+      if (!examId) return;
       const remoteExam = rows.find((item) => item.id === examId);
       if (!remoteExam) return;
       setTitle(remoteExam.title);
@@ -420,40 +480,6 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
     e.target.value = "";
   }
 
-  function handleAddQuestion() {
-    const text = newPrompt.trim();
-    if (!text) {
-      setValidationError("Tulis pertanyaan terlebih dahulu sebelum menambahkan soal.");
-      newPromptRef.current?.focus();
-      return;
-    }
-    setValidationError(null);
-    const qId = `Q-${Date.now().toString(36)}`;
-    setQuestions((prev) => [
-      ...prev,
-      {
-        id: qId,
-        type: newType,
-        section: "BAGIAN TAMBAHAN",
-        prompt: text,
-        points: 20,
-        correctOption: newType === "pilihan-ganda" ? "A" : "",
-        options:
-          newType === "pilihan-ganda"
-            ? [
-                { id: "A", title: "Opsi A (Benar)", desc: "Jawaban tepat" },
-                { id: "B", title: "Opsi B", desc: "Alternatif 2" },
-                { id: "C", title: "Opsi C", desc: "Alternatif 3" },
-                { id: "D", title: "Opsi D", desc: "Alternatif 4" },
-              ]
-            : [],
-      },
-    ]);
-    setNewPrompt("");
-    setEditingId(qId);
-    setShowAddForm(false);
-  }
-
   async function saveExam(status: "Draft" | "Published") {
     setValidationError(null);
     setPublishedMsg(null);
@@ -582,6 +608,31 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {exams.length > 0 && (
+              <div className="flex items-center gap-1.5 mr-2">
+                <span className="text-xs font-semibold text-on-surface-variant hidden sm:inline">
+                  Pilih Ujian:
+                </span>
+                <select
+                  value={examId ?? "new"}
+                  onChange={(e) => {
+                    if (e.target.value === "new") {
+                      router.push("/instructor/builder");
+                    } else {
+                      router.push(`/instructor/builder/${e.target.value}`);
+                    }
+                  }}
+                  className="px-3 py-2 rounded-xl bg-surface-container text-xs font-semibold text-primary border border-outline-variant/30"
+                >
+                  <option value="new">+ Buat Ujian Baru</option>
+                  {exams.map((ex) => (
+                    <option key={ex.id} value={ex.id}>
+                      {ex.title} ({ex.questions.length} Soal)
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
             <button
               type="button"
               onClick={() => saveExam("Draft")}
@@ -1209,10 +1260,10 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setShowAddForm(!showAddForm)}
-                  className="px-4 py-2 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-xs font-bold shadow-sm transition-colors flex items-center gap-1.5"
+                  onClick={handleOpenAddQuestionModal}
+                  className="px-4 py-2 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-xs font-bold shadow-sm transition-colors flex items-center gap-1.5 cursor-pointer"
                 >
-                  <span>{showAddForm ? "✕ Tutup Form Input" : "+ Tambah Butir Soal Baru"}</span>
+                  <span>+ Tambah Butir Soal Baru</span>
                 </button>
                 <label className="px-3.5 py-2 rounded-xl bg-secondary hover:bg-secondary/90 text-on-secondary text-xs font-bold cursor-pointer transition-colors shadow-sm flex items-center gap-1.5">
                   📥 Impor Berkas (Excel / CSV)
@@ -1242,111 +1293,6 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
               </div>
             </div>
 
-            {/* Panduan Format Kolom CSV / Excel untuk Guru */}
-            <details className="p-3.5 rounded-xl bg-surface-container-low border border-outline-variant/30 text-xs text-on-surface-variant">
-              <summary className="font-semibold text-primary cursor-pointer hover:underline flex items-center justify-between">
-                <span>💡 Panduan Format Kolom Excel &amp; CSV untuk Guru</span>
-                <span className="text-[10px] text-secondary font-bold bg-secondary-fixed/50 px-2 py-0.5 rounded">
-                  Format Standar
-                </span>
-              </summary>
-              <div className="mt-2.5 space-y-2 text-[11px] leading-relaxed border-t border-outline-variant/20 pt-2">
-                <p>
-                  Bapak/Ibu Guru dapat menyusun puluhan soal secara cepat di Microsoft Excel atau Google Sheets lalu mengunggahnya ke sini. Kolom-kolom yang didukung:
-                </p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
-                  <div className="p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/20">
-                    <strong className="text-primary font-mono">No, Pertanyaan, Tipe</strong>
-                    <div className="text-[10px] text-on-surface-variant mt-0.5">
-                      Teks soal lengkap. Tipe dapat berupa: <em>Pilihan Ganda</em>, <em>Numerik</em>, atau <em>Esai</em>.
-                    </div>
-                  </div>
-                  <div className="p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/20">
-                    <strong className="text-primary font-mono">Opsi_A, Opsi_B, Opsi_C, Opsi_D, Opsi_E</strong>
-                    <div className="text-[10px] text-on-surface-variant mt-0.5">
-                      Pilihan jawaban untuk soal pilihan ganda (Opsi E opsional). Kosongkan untuk esai/numerik.
-                    </div>
-                  </div>
-                  <div className="p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/20">
-                    <strong className="text-primary font-mono">Kunci</strong>
-                    <div className="text-[10px] text-on-surface-variant mt-0.5">
-                      Huruf kunci jawaban (<code className="font-bold">A</code>, <code className="font-bold">B</code>, <code className="font-bold">C</code>, <code className="font-bold">D</code>, <code className="font-bold">E</code>) atau angka pasti untuk soal numerik.
-                    </div>
-                  </div>
-                  <div className="p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/20">
-                    <strong className="text-primary font-mono">Poin, Pembahasan</strong>
-                    <div className="text-[10px] text-on-surface-variant mt-0.5">
-                      Bobot skor per butir soal (misal: 20) dan catatan pembahasan untuk evaluasi (opsional).
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </details>
-
-            {/* Form Input Soal Baru (Hanya tampil saat tombol "+ Tambah Butir Soal Baru" ditekan) */}
-            {showAddForm && (
-              <div className="p-5 rounded-2xl bg-surface-container-low border-2 border-secondary/40 shadow-sm space-y-4 animate-fadeIn">
-                <div className="flex items-center justify-between border-b border-outline-variant/20 pb-3">
-                  <div>
-                    <h3 className="font-bold text-sm text-primary">
-                      Formulir Tambah Butir Soal Baru
-                    </h3>
-                    <p className="text-[11px] text-on-surface-variant">
-                      Ketikkan teks pertanyaan dan tentukan tipe butir soal.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowAddForm(false)}
-                    className="text-xs text-on-surface-variant hover:text-error px-2 py-1 rounded"
-                  >
-                    ✕ Batal
-                  </button>
-                </div>
-
-                <div className="flex flex-wrap gap-2.5">
-                  <select
-                    value={newType}
-                    onChange={(e) =>
-                      setNewType(
-                        e.target.value as "pilihan-ganda" | "esai" | "numerik"
-                      )
-                    }
-                    className="px-3.5 py-2.5 rounded-xl bg-surface-container-lowest text-xs font-semibold border border-outline-variant/30 text-primary"
-                  >
-                    <option value="pilihan-ganda">Pilihan Ganda (Otomatis)</option>
-                    <option value="numerik">Numerik (Angka Pasti)</option>
-                    <option value="esai">Esai (Koreksi Guru)</option>
-                  </select>
-                  <input
-                    ref={newPromptRef}
-                    type="text"
-                    value={newPrompt}
-                    onChange={(e) => {
-                      setNewPrompt(e.target.value);
-                      if (validationError) setValidationError(null);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        handleAddQuestion();
-                      }
-                    }}
-                    placeholder="Ketik pertanyaan soal di sini lalu tekan Simpan..."
-                    className="flex-1 min-w-[240px] px-4 py-2.5 rounded-xl bg-surface-container-lowest text-xs sm:text-sm border border-outline-variant/30 focus:outline-none focus:ring-2 focus:ring-secondary text-primary"
-                    autoFocus
-                  />
-                  <button
-                    type="button"
-                    onClick={handleAddQuestion}
-                    className="px-5 py-2.5 rounded-xl bg-secondary hover:bg-secondary/90 text-on-secondary text-xs font-bold transition-colors shadow-sm"
-                  >
-                    + Simpan &amp; Masukkan Soal
-                  </button>
-                </div>
-              </div>
-            )}
-
             {/* Question List Cards (Daftar semua soal yang sudah dimasukkan ditampilkan langsung) */}
             <div className="space-y-4">
               <div className="flex items-center justify-between">
@@ -1355,11 +1301,11 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
                     ? `Daftar Soal Tersimpan (${questions.length} Butir)`
                     : "Belum Ada Soal"}
                 </span>
-                {questions.length > 0 && !showAddForm && (
+                {questions.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => setShowAddForm(true)}
-                    className="text-xs font-bold text-secondary hover:underline"
+                    onClick={handleOpenAddQuestionModal}
+                    className="text-xs font-bold text-secondary hover:underline cursor-pointer flex items-center gap-1"
                   >
                     + Tambah Soal Lainnya
                   </button>
@@ -1378,8 +1324,8 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
                   <div className="pt-2 flex flex-wrap items-center justify-center gap-2">
                     <button
                       type="button"
-                      onClick={() => setShowAddForm(true)}
-                      className="px-5 py-2.5 rounded-xl bg-primary hover:bg-primary-container text-on-primary font-label-lg text-xs font-bold transition-colors shadow-sm"
+                      onClick={handleOpenAddQuestionModal}
+                      className="px-5 py-2.5 rounded-xl bg-primary hover:bg-primary-container text-on-primary font-label-lg text-xs font-bold transition-colors shadow-sm cursor-pointer"
                     >
                       + Tambah Soal Pertama
                     </button>
@@ -1633,6 +1579,61 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
                 })
               )}
             </div>
+
+            {/* Tombol Tambah Soal Tambahan di Bawah Daftar Soal */}
+            {questions.length > 0 && (
+              <div className="pt-2 flex items-center justify-center">
+                <button
+                  type="button"
+                  onClick={handleOpenAddQuestionModal}
+                  className="px-5 py-2.5 rounded-xl bg-surface-container hover:bg-surface-container-high text-primary font-semibold text-xs sm:text-sm border border-outline-variant/30 transition-all flex items-center gap-2 shadow-xs cursor-pointer"
+                >
+                  <span className="text-secondary font-bold text-sm">+</span>
+                  Tambah Butir Soal Baru ke Daftar
+                </button>
+              </div>
+            )}
+
+            {/* Panduan Format Kolom CSV / Excel untuk Guru */}
+            <details className="p-3.5 rounded-xl bg-surface-container-low border border-outline-variant/30 text-xs text-on-surface-variant">
+              <summary className="font-semibold text-primary cursor-pointer hover:underline flex items-center justify-between">
+                <span>💡 Panduan Format Kolom Excel &amp; CSV untuk Guru</span>
+                <span className="text-[10px] text-secondary font-bold bg-secondary-fixed/50 px-2 py-0.5 rounded">
+                  Format Standar
+                </span>
+              </summary>
+              <div className="mt-2.5 space-y-2 text-[11px] leading-relaxed border-t border-outline-variant/20 pt-2">
+                <p>
+                  Bapak/Ibu Guru dapat menyusun puluhan soal secara cepat di Microsoft Excel atau Google Sheets lalu mengunggahnya ke sini. Kolom-kolom yang didukung:
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                  <div className="p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/20">
+                    <strong className="text-primary font-mono">No, Pertanyaan, Tipe</strong>
+                    <div className="text-[10px] text-on-surface-variant mt-0.5">
+                      Teks soal lengkap. Tipe dapat berupa: <em>Pilihan Ganda</em>, <em>Numerik</em>, atau <em>Esai</em>.
+                    </div>
+                  </div>
+                  <div className="p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/20">
+                    <strong className="text-primary font-mono">Opsi_A, Opsi_B, Opsi_C, Opsi_D, Opsi_E</strong>
+                    <div className="text-[10px] text-on-surface-variant mt-0.5">
+                      Pilihan jawaban untuk soal pilihan ganda (Opsi E opsional). Kosongkan untuk esai/numerik.
+                    </div>
+                  </div>
+                  <div className="p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/20">
+                    <strong className="text-primary font-mono">Kunci</strong>
+                    <div className="text-[10px] text-on-surface-variant mt-0.5">
+                      Huruf kunci jawaban (<code className="font-bold">A</code>, <code className="font-bold">B</code>, <code className="font-bold">C</code>, <code className="font-bold">D</code>, <code className="font-bold">E</code>) atau angka pasti untuk soal numerik.
+                    </div>
+                  </div>
+                  <div className="p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/20">
+                    <strong className="text-primary font-mono">Poin, Pembahasan</strong>
+                    <div className="text-[10px] text-on-surface-variant mt-0.5">
+                      Bobot skor per butir soal (misal: 20) dan catatan pembahasan untuk evaluasi (opsional).
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </details>
 
             {/* Stepper Footer Action */}
             <div className="flex items-center justify-between pt-4 border-t border-outline-variant/20">
@@ -1918,6 +1919,160 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
                   className="px-4 py-2 rounded-lg bg-secondary hover:bg-secondary/90 text-on-secondary text-xs font-bold shadow-sm"
                 >
                   Simpan &amp; Terapkan
+                </button>
+              </div>
+            </form>
+          </DialogPanel>
+        </div>
+      </Dialog>
+
+      {/* Dialog Modal: Form Penambahan Butir Soal Baru */}
+      <Dialog
+        open={isAddQuestionModalOpen}
+        onClose={() => setIsAddQuestionModalOpen(false)}
+        className="relative z-50"
+      >
+        <div className="fixed inset-0 bg-scrim/40 backdrop-blur-sm" aria-hidden="true" />
+        <div className="fixed inset-0 flex items-center justify-center p-4 overflow-y-auto">
+          <DialogPanel className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl bg-surface-container-lowest p-6 shadow-2xl border border-outline-variant/20 space-y-4 my-8">
+            <div className="flex items-center justify-between border-b border-outline-variant/20 pb-3">
+              <div>
+                <DialogTitle className="font-headline-sm text-primary font-bold text-base sm:text-lg">
+                  Tambah Butir Soal Baru
+                </DialogTitle>
+                <p className="text-xs text-on-surface-variant mt-0.5">
+                  Isi teks pertanyaan, tentukan tipe soal, kunci jawaban, dan bobot poin.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsAddQuestionModalOpen(false)}
+                className="text-on-surface-variant hover:text-on-surface p-1 rounded-lg text-sm"
+              >
+                ✕
+              </button>
+            </div>
+
+            {modalError && (
+              <div className="p-3 rounded-lg bg-error-container text-on-error-container text-xs font-semibold">
+                {modalError}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveNewQuestion} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-bold text-on-surface-variant mb-1">
+                    Tipe Soal <span className="text-error">*</span>
+                  </label>
+                  <select
+                    value={modalType}
+                    onChange={(e) => {
+                      setModalType(e.target.value as "pilihan-ganda" | "esai" | "numerik");
+                    }}
+                    className="w-full px-3.5 py-2 rounded-xl bg-surface-container-low text-xs font-semibold border border-outline-variant/30 text-primary"
+                  >
+                    <option value="pilihan-ganda">Pilihan Ganda (Koreksi Otomatis)</option>
+                    <option value="numerik">Numerik (Angka Pasti)</option>
+                    <option value="esai">Esai (Koreksi Guru)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-on-surface-variant mb-1">
+                    Bobot Poin <span className="text-error">*</span>
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={100}
+                    value={modalPoints}
+                    onChange={(e) => setModalPoints(Number(e.target.value))}
+                    className="w-full px-3.5 py-2 rounded-xl bg-surface-container-low text-xs font-semibold border border-outline-variant/30 text-primary"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-on-surface-variant mb-1">
+                  Teks Pertanyaan <span className="text-error">*</span>
+                </label>
+                <textarea
+                  rows={3}
+                  value={modalPrompt}
+                  onChange={(e) => {
+                    setModalPrompt(e.target.value);
+                    if (modalError) setModalError(null);
+                  }}
+                  placeholder="Ketik pertanyaan soal di sini..."
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-surface-container-low text-xs sm:text-sm border border-outline-variant/30 focus:outline-none focus:ring-2 focus:ring-secondary text-primary"
+                  autoFocus
+                  required
+                />
+              </div>
+
+              {modalType === "pilihan-ganda" && (
+                <div className="space-y-2.5 pt-1">
+                  <label className="block text-[11px] font-bold text-on-surface-variant">
+                    Pilihan Jawaban (Pilih radio untuk menandai kunci benar) <span className="text-error">*</span>
+                  </label>
+                  {modalOptions.map((opt, oIdx) => (
+                    <div key={opt.id} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                      <label className="sm:col-span-3 flex items-center gap-1.5 text-xs font-bold text-primary cursor-pointer">
+                        <input
+                          type="radio"
+                          name="modalCorrectOption"
+                          checked={modalCorrect === opt.id}
+                          onChange={() => setModalCorrect(opt.id)}
+                          className="accent-secondary"
+                        />
+                        <span>Opsi {opt.id} {modalCorrect === opt.id ? "(Kunci)" : ""}</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={opt.title}
+                        onChange={(e) => {
+                          const updated = [...modalOptions];
+                          updated[oIdx] = { ...updated[oIdx], title: e.target.value };
+                          setModalOptions(updated);
+                        }}
+                        placeholder={`Teks Jawaban Opsi ${opt.id}`}
+                        className="sm:col-span-9 px-3 py-1.5 rounded-lg bg-surface-container-low text-xs border border-outline-variant/30"
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {modalType === "numerik" && (
+                <div>
+                  <label className="block text-[11px] font-bold text-on-surface-variant mb-1">
+                    Kunci Jawaban Angka <span className="text-error">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={modalCorrect}
+                    onChange={(e) => setModalCorrect(e.target.value)}
+                    placeholder="Contoh: 42 atau 100"
+                    className="w-full px-3.5 py-2 rounded-xl bg-surface-container-low text-xs font-mono border border-outline-variant/30"
+                    required
+                  />
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-outline-variant/20">
+                <button
+                  type="button"
+                  onClick={() => setIsAddQuestionModalOpen(false)}
+                  className="px-4 py-2 rounded-xl bg-surface-container hover:bg-surface-container-high text-xs font-semibold text-primary cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-xs font-bold shadow-sm cursor-pointer"
+                >
+                  + Simpan &amp; Masukkan ke Daftar
                 </button>
               </div>
             </form>
