@@ -307,6 +307,7 @@ const INITIAL_SETTINGS: SystemSettings = {
 
 interface ExamStoreState {
   exams: ExamItem[];
+  deletedExamIds: string[];
   attempts: ExamAttempt[];
   streams: ProctorStream[];
   proctorLogs: string[];
@@ -341,6 +342,7 @@ export const useExamStore = create<ExamStoreState>()(
   persist(
     (set, get) => ({
       exams: INITIAL_EXAMS,
+      deletedExamIds: [],
       attempts: [],
       streams: INITIAL_STREAMS,
       proctorLogs: [],
@@ -350,6 +352,7 @@ export const useExamStore = create<ExamStoreState>()(
 
       deleteExam: (examId) =>
         set((state) => ({
+          deletedExamIds: Array.from(new Set([...(state.deletedExamIds || []), examId])),
           exams: state.exams.filter((e) => e.id !== examId),
         })),
 
@@ -367,14 +370,22 @@ export const useExamStore = create<ExamStoreState>()(
       addOrUpdateExam: (exam) =>
         set((state) => {
           const exists = state.exams.some((e) => e.id === exam.id);
+          const nextDeleted = (state.deletedExamIds || []).filter((id) => id !== exam.id);
           return {
+            deletedExamIds: nextDeleted,
             exams: exists
               ? state.exams.map((e) => (e.id === exam.id ? exam : e))
               : [exam, ...state.exams],
           };
         }),
 
-      setExams: (exams) => set({ exams }),
+      setExams: (exams) =>
+        set((state) => {
+          const deleted = new Set(state.deletedExamIds || []);
+          return {
+            exams: exams.filter((e) => !deleted.has(e.id)),
+          };
+        }),
       setAttempts: (attempts) => set({ attempts }),
       setUsers: (users) => set({ users }),
       setProctorLogs: (proctorLogs) => set({ proctorLogs }),

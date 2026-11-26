@@ -215,9 +215,23 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
             }))
           : [],
     };
-    setQuestions((prev) => [...prev, newQ]);
+    const updated = [...questions, newQ];
+    setQuestions(updated);
     setIsAddQuestionModalOpen(false);
     setModalError(null);
+    setPublishedMsg("Butir soal baru berhasil ditambahkan.");
+
+    // Sync to store and database immediately if editing an existing exam
+    const targetId = examId || id;
+    const baseExam = exams.find((e) => e.id === targetId) || existing;
+    if (baseExam) {
+      const updatedExam: ExamItem = {
+        ...baseExam,
+        questions: updated,
+      };
+      addOrUpdateExam(updatedExam);
+      syncExamToSupabase(updatedExam, profile.isDemo ? undefined : profile.id);
+    }
   }
 
   // Modal State for New Subject Creation
@@ -396,8 +410,22 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
   }
 
   function deleteQuestion(qId: string) {
-    setQuestions((prev) => prev.filter((q) => q.id !== qId));
+    const updated = questions.filter((q) => q.id !== qId);
+    setQuestions(updated);
     if (editingId === qId) setEditingId(null);
+    setPublishedMsg("Butir soal berhasil dihapus.");
+
+    // Sync to store and database immediately if editing an existing exam
+    const targetId = examId || id;
+    const baseExam = exams.find((e) => e.id === targetId) || existing;
+    if (baseExam) {
+      const updatedExam: ExamItem = {
+        ...baseExam,
+        questions: updated,
+      };
+      addOrUpdateExam(updatedExam);
+      syncExamToSupabase(updatedExam, profile.isDemo ? undefined : profile.id);
+    }
   }
 
   function duplicateQuestion(q: ExamQuestion) {
@@ -407,8 +435,20 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
       prompt: `${q.prompt} (Salinan)`,
       options: q.options.map((opt) => ({ ...opt })),
     };
-    setQuestions((prev) => [...prev, newQ]);
+    const updated = [...questions, newQ];
+    setQuestions(updated);
     setEditingId(newQ.id);
+
+    const targetId = examId || id;
+    const baseExam = exams.find((e) => e.id === targetId) || existing;
+    if (baseExam) {
+      const updatedExam: ExamItem = {
+        ...baseExam,
+        questions: updated,
+      };
+      addOrUpdateExam(updatedExam);
+      syncExamToSupabase(updatedExam, profile.isDemo ? undefined : profile.id);
+    }
   }
 
   function handleImportFile(e: React.ChangeEvent<HTMLInputElement>) {
@@ -424,7 +464,17 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
           const buffer = reader.result as ArrayBuffer;
           const imported = parseQuestionsFromWorkbook(buffer);
           if (imported.length > 0) {
-            setQuestions((prev) => [...prev, ...imported]);
+            setQuestions((prev) => {
+              const next = [...prev, ...imported];
+              const targetId = examId || id;
+              const baseExam = exams.find((e) => e.id === targetId) || existing;
+              if (baseExam) {
+                const updatedExam: ExamItem = { ...baseExam, questions: next };
+                addOrUpdateExam(updatedExam);
+                syncExamToSupabase(updatedExam, profile.isDemo ? undefined : profile.id);
+              }
+              return next;
+            });
             setPublishedMsg(
               `${imported.length} butir soal berhasil diimpor dari file Excel (${file.name})!`
             );
@@ -462,7 +512,17 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
         }
 
         if (imported.length > 0) {
-          setQuestions((prev) => [...prev, ...imported]);
+          setQuestions((prev) => {
+            const next = [...prev, ...imported];
+            const targetId = examId || id;
+            const baseExam = exams.find((e) => e.id === targetId) || existing;
+            if (baseExam) {
+              const updatedExam: ExamItem = { ...baseExam, questions: next };
+              addOrUpdateExam(updatedExam);
+              syncExamToSupabase(updatedExam, profile.isDemo ? undefined : profile.id);
+            }
+            return next;
+          });
           setPublishedMsg(
             `${imported.length} butir soal berhasil diimpor dari ${file.name}!`
           );

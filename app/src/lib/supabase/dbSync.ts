@@ -7,67 +7,30 @@ import type {
   SystemSettings,
 } from "@/store/examStore";
 import { createClient } from "./client";
+import { decodeExamScheduleLabel, encodeExamScheduleLabel } from "./scheduleLabel";
+
+export { decodeExamScheduleLabel, encodeExamScheduleLabel };
 
 const getClient = () => createClient();
 
-export function encodeExamScheduleLabel(exam: Partial<ExamItem>): string {
-  const meta = {
-    semester: exam.semester || "Semester 1 (Ganjil)",
-    className: exam.className || "",
-    subject: exam.subject || "",
-    institution: exam.institution || "",
-  };
-  const labelText = `${meta.semester} • ${exam.status === "Published" ? "TERJADWAL • AKTIF" : "DRAFT"}`;
-  return `[META:${JSON.stringify(meta)}] ${labelText}`;
-}
-
-export function decodeExamScheduleLabel(rawLabel?: string | null): {
-  semester: string;
-  className: string;
-  subject: string;
-  institution: string;
-  displayLabel: string;
-} {
-  if (!rawLabel) {
-    return {
-      semester: "Semester 1 (Ganjil)",
-      className: "",
-      subject: "",
-      institution: "",
-      displayLabel: "",
-    };
-  }
-  const match = rawLabel.match(/^\[META:(.+?)\]\s*(.*)$/);
-  if (match) {
-    try {
-      const meta = JSON.parse(match[1]);
-      return {
-        semester: meta.semester || "Semester 1 (Ganjil)",
-        className: meta.className || "",
-        subject: meta.subject || "",
-        institution: meta.institution || "",
-        displayLabel: match[2] || "TERJADWAL • AKTIF",
-      };
-    } catch {
-      // fallback
-    }
-  }
-  // Fallback if no meta prefix
-  const semester = rawLabel.includes("Semester 2")
-    ? "Semester 2 (Genap)"
-    : rawLabel.includes("Semester Pendek")
-    ? "Semester Pendek / Antara"
-    : "Semester 1 (Ganjil)";
-  return {
-    semester,
-    className: "",
-    subject: "",
-    institution: "",
-    displayLabel: rawLabel,
-  };
-}
-
 export async function syncExamToSupabase(exam: ExamItem, userId?: string): Promise<boolean> {
+  // Use Server API route first to bypass Supabase RLS restrictions safely
+  try {
+    if (typeof window !== "undefined") {
+      const res = await fetch("/api/exams", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ exam, userId }),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (json.ok) return true;
+      }
+    }
+  } catch {
+    // fallback to direct client call below
+  }
+
   try {
     const supabase = getClient();
     const scheduleLabel = encodeExamScheduleLabel(exam);
@@ -96,6 +59,21 @@ export async function syncExamToSupabase(exam: ExamItem, userId?: string): Promi
 }
 
 export async function deleteExamFromSupabase(examId: string): Promise<boolean> {
+  // Use Server API route first to bypass RLS and cascade FK attempts
+  try {
+    if (typeof window !== "undefined") {
+      const res = await fetch(`/api/exams?id=${encodeURIComponent(examId)}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (json.ok) return true;
+      }
+    }
+  } catch {
+    // fallback to direct client call below
+  }
+
   try {
     const supabase = getClient();
     const { error } = await supabase.from("exams").delete().eq("id", examId);
@@ -106,6 +84,21 @@ export async function deleteExamFromSupabase(examId: string): Promise<boolean> {
 }
 
 export async function fetchExamsFromSupabase(): Promise<ExamItem[] | null> {
+  // Use Server API route first
+  try {
+    if (typeof window !== "undefined") {
+      const res = await fetch("/api/exams");
+      if (res.ok) {
+        const json = await res.json();
+        if (json.ok && Array.isArray(json.exams)) {
+          return json.exams;
+        }
+      }
+    }
+  } catch {
+    // fallback to direct client call below
+  }
+
   try {
     const supabase = getClient();
     const { data, error } = await supabase
