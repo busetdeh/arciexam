@@ -41,10 +41,7 @@ interface EnrolledStudent {
 
 export default function ProctorConsolePage() {
   const {
-    streams,
     proctorLogs,
-    warnStream,
-    togglePauseStream,
     addProctorLog,
     setProctorLogs,
   } = useExamStore();
@@ -315,8 +312,6 @@ export default function ProctorConsolePage() {
     (e) => !liveNames.has(e.name.toLowerCase())
   );
 
-  const showDemoFallback = enrolledStudents.length === 0 && liveStudents.length === 0;
-
   return (
     <DashboardShell
       roleLabel="Konsol Pengawas (Proctor)"
@@ -480,16 +475,24 @@ export default function ProctorConsolePage() {
                 </div>
               </div>
             ) : (
-              <div className="p-5 rounded-xl bg-surface-container-lowest border border-outline-variant/25 text-center space-y-2">
-                <span className="material-symbols-outlined text-[36px] text-secondary">
-                  sensors
-                </span>
-                <h3 className="font-headline-sm text-sm font-bold text-primary">
-                  Menunggu Peserta Masuk ke Ruang Ujian
-                </h3>
-                <p className="text-xs text-on-surface-variant max-w-md mx-auto">
-                  Siswa yang login di perangkatnya dan mengklik <strong>Mulai Ujian</strong> akan langsung tampil otomatis di sini secara live.
-                </p>
+              <div className="p-8 rounded-2xl bg-surface-container-lowest border border-outline-variant/30 text-center space-y-3 shadow-xs">
+                <div className="w-14 h-14 rounded-2xl bg-surface-container-low flex items-center justify-center mx-auto text-primary">
+                  <span className="material-symbols-outlined text-[32px] text-secondary">
+                    videocam_off
+                  </span>
+                </div>
+                <div>
+                  <h3 className="font-headline-sm text-base font-bold text-primary">
+                    Belum Ada Peserta yang Masuk ke Ruang Ujian
+                  </h3>
+                  <p className="text-xs sm:text-sm text-on-surface-variant max-w-md mx-auto mt-1">
+                    Saat ini belum ada siswa yang sedang aktif mengerjakan ujian. Begitu siswa mengklik <strong>Mulai Ujian</strong> di perangkatnya, kartu video, skor integritas, dan status live akan otomatis muncul di sini.
+                  </p>
+                </div>
+                <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-secondary-fixed/50 text-on-secondary-fixed text-xs font-semibold">
+                  <span className="w-2 h-2 rounded-full bg-secondary animate-pulse" />
+                  <span>Menunggu Sinyal Peserta Ujian Terhubung</span>
+                </div>
               </div>
             )}
 
@@ -526,75 +529,6 @@ export default function ProctorConsolePage() {
                 </div>
               </div>
             )}
-
-            {/* Fallback Demo Streams only when 0 real students enrolled */}
-            {showDemoFallback && (
-              <div className="space-y-3">
-                <h2 className="font-headline-sm text-on-surface-variant font-bold text-sm">
-                  Simulasi Peserta Demo ({streams.length})
-                </h2>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {streams.map((s) => (
-                    <div
-                      key={s.id}
-                      className={`bg-surface-container-lowest rounded-xl p-4 shadow-sm border ${
-                        s.alert ? "border-error" : "border-outline-variant/25"
-                      } space-y-3`}
-                    >
-                      <div className="aspect-video rounded-lg bg-primary-container text-on-primary flex flex-col items-center justify-center relative">
-                        <span className="material-symbols-outlined text-[36px] opacity-80">
-                          {s.paused ? "pause_circle" : "person"}
-                        </span>
-                        <span className="text-xs opacity-75 mt-1">
-                          {s.paused ? "Sesi Dijeda" : "Simulasi Feed"}
-                        </span>
-                        <span
-                          className={`absolute top-2 right-2 px-2 py-0.5 rounded text-[11px] font-bold ${
-                            s.alert
-                              ? "bg-error text-on-error"
-                              : "bg-tertiary-fixed text-on-tertiary-fixed"
-                          }`}
-                        >
-                          Integritas {s.integrity}%
-                        </span>
-                      </div>
-
-                      <div>
-                        <div className="font-label-lg text-primary font-bold">
-                          {s.name}
-                        </div>
-                        <div className="text-xs text-on-surface-variant">
-                          {s.meta}
-                        </div>
-                      </div>
-
-                      {s.alert && (
-                        <div className="p-2 rounded-lg bg-error-container text-on-error-container text-xs font-semibold">
-                          Anomali: {s.alert}
-                        </div>
-                      )}
-
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() => warnStream(s.id)}
-                          className="flex-1 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-primary text-xs font-semibold"
-                        >
-                          Beri Peringatan
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => togglePauseStream(s.id)}
-                          className="flex-1 py-1.5 rounded-lg bg-error-container text-on-error-container text-xs font-semibold"
-                        >
-                          {s.paused ? "Lanjutkan Sesi" : "Jeda Sesi"}
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
           </section>
 
           {/* Direct Message & Anomaly Log Panel */}
@@ -621,12 +555,9 @@ export default function ProctorConsolePage() {
                     {s.name} ({s.email})
                   </option>
                 ))}
-                {showDemoFallback &&
-                  streams.map((s) => (
-                    <option key={s.id} value={s.name}>
-                      [Simulasi] {s.name} ({s.id})
-                    </option>
-                  ))}
+                {liveStudents.length === 0 && enrolledStudents.length === 0 && (
+                  <option value="">Belum ada peserta terhubung</option>
+                )}
               </select>
               <div className="flex gap-2">
                 <input
@@ -650,13 +581,15 @@ export default function ProctorConsolePage() {
                 <h2 className="font-headline-sm text-primary font-bold">
                   Log Insiden &amp; Intervensi ({proctorLogs.length})
                 </h2>
-                <button
-                  type="button"
-                  onClick={() => setProctorLogs([])}
-                  className="text-[11px] text-on-surface-variant hover:text-primary"
-                >
-                  Bersihkan
-                </button>
+                {proctorLogs.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setProctorLogs([])}
+                    className="text-[11px] text-on-surface-variant hover:text-primary"
+                  >
+                    Bersihkan
+                  </button>
+                )}
               </div>
               <div
                 tabIndex={0}
@@ -664,14 +597,23 @@ export default function ProctorConsolePage() {
                 aria-label="Daftar Log Insiden Pengawasan"
                 className="space-y-2 max-h-[380px] overflow-y-auto pr-1 focus:outline-none focus-visible:ring-1 focus-visible:ring-secondary"
               >
-                {proctorLogs.map((log, i) => (
-                  <div
-                    key={i}
-                    className="p-2.5 rounded-lg bg-surface-container-low text-xs font-mono text-on-surface-variant leading-relaxed"
-                  >
-                    {log}
+                {proctorLogs.length > 0 ? (
+                  proctorLogs.map((log, i) => (
+                    <div
+                      key={i}
+                      className="p-2.5 rounded-lg bg-surface-container-low text-xs font-mono text-on-surface-variant leading-relaxed"
+                    >
+                      {log}
+                    </div>
+                  ))
+                ) : (
+                  <div className="py-8 text-center text-xs text-on-surface-variant space-y-1">
+                    <span className="material-symbols-outlined text-[24px] text-outline opacity-60">
+                      history
+                    </span>
+                    <p>Belum ada log insiden atau intervensi tercatat.</p>
                   </div>
-                ))}
+                )}
               </div>
             </div>
           </aside>

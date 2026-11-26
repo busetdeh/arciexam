@@ -244,40 +244,7 @@ const INITIAL_ATTEMPTS: ExamAttempt[] = [
   },
 ];
 
-const INITIAL_STREAMS: ProctorStream[] = [
-  {
-    id: "P-01",
-    name: "M. Rayhan Al-Farisi",
-    meta: "NISN 0084521099 • SMA",
-    integrity: 99,
-    alert: null,
-    paused: false,
-  },
-  {
-    id: "P-02",
-    name: "Siti Aisyah Putri",
-    meta: "NIM 2209106011 • S1",
-    integrity: 74,
-    alert: "Tatapan ke luar layar (>4 dtk)",
-    paused: false,
-  },
-  {
-    id: "P-03",
-    name: "Bagus Pratama",
-    meta: "NISN 0091124501 • SMP",
-    integrity: 98,
-    alert: null,
-    paused: false,
-  },
-  {
-    id: "P-04",
-    name: "Dewi Lestari",
-    meta: "NISN 0078821104 • SMK",
-    integrity: 62,
-    alert: "Terdeteksi suara sekunder (VAD)",
-    paused: false,
-  },
-];
+const INITIAL_STREAMS: ProctorStream[] = [];
 
 const INITIAL_USERS: ManagedUser[] = DUMMY_ACCOUNTS.map((acc) => ({
   id: acc.id,
@@ -337,10 +304,7 @@ export const useExamStore = create<ExamStoreState>()(
       exams: INITIAL_EXAMS,
       attempts: INITIAL_ATTEMPTS,
       streams: INITIAL_STREAMS,
-      proctorLogs: [
-        "09:12:04 — AI mendeteksi suara sekunder pada Dewi Lestari (P-04).",
-        "09:10:41 — Peringatan fokus dikirim ke Siti Aisyah Putri (P-02).",
-      ],
+      proctorLogs: [],
       users: INITIAL_USERS,
       settings: INITIAL_SETTINGS,
 
