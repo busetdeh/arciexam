@@ -103,9 +103,13 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
   // Stepper state: 1: Identitas & Kelas, 2: Sesi & Keamanan, 3: Butir Soal, 4: Verifikasi & Terbitkan
   const [currentStep, setCurrentStep] = useState<1 | 2 | 3 | 4>(1);
 
-  const [id] = useState(
-    () => existing?.id ?? `ex-${Math.floor(400 + Math.random() * 500)}`
-  );
+  const [id, setId] = useState(() => existing?.id ?? "ex-new");
+
+  useEffect(() => {
+    if (!existing?.id && id === "ex-new") {
+      setId(`ex-${Math.floor(400 + Math.random() * 500)}`);
+    }
+  }, [existing?.id, id]);
   const [title, setTitle] = useState(
     existing?.title ?? "Ujian Baru — Evaluasi Kompetensi"
   );

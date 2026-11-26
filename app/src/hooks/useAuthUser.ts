@@ -39,17 +39,19 @@ export function useAuthUser(fallbackName: string, fallbackMeta: string) {
     institution: string;
     can_manage_students: boolean;
   } | null>(null);
-  const [demoAccount, setDemoAccount] = useState<DummyAccount | null>(() => {
-    if (typeof window === "undefined") return null;
+  const [demoAccount, setDemoAccount] = useState<DummyAccount | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
     try {
       const saved = localStorage.getItem(DEMO_STORAGE_KEY);
-      if (saved) return JSON.parse(saved) as DummyAccount;
+      if (saved) {
+        setDemoAccount(JSON.parse(saved) as DummyAccount);
+      }
     } catch {
       // ignore invalid JSON
     }
-    return null;
-  });
-  const [loading, setLoading] = useState(true);
+  }, []);
 
   useEffect(() => {
     let active = true;
