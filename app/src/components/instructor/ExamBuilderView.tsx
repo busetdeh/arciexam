@@ -11,6 +11,7 @@ import {
   fetchExamsFromSupabase,
   syncExamToSupabase,
 } from "@/lib/supabase/dbSync";
+import { calculateEndsAt } from "@/lib/schedule";
 import {
   type ExamItem,
   type ExamQuestion,
@@ -177,6 +178,23 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
     const prefix = prefixes[Math.floor(Math.random() * prefixes.length)];
     const code = Math.floor(1000 + Math.random() * 9000);
     setAccessCode(`${prefix}-${code}`);
+  }
+
+  // Automatic calculation of endsAt based on startsAt + duration
+  function handleDurationChange(newDuration: number) {
+    setDuration(newDuration);
+    if (startsAt && newDuration > 0) {
+      const autoEnd = calculateEndsAt(startsAt, newDuration);
+      if (autoEnd) setEndsAt(autoEnd);
+    }
+  }
+
+  function handleStartsAtChange(newStartsAt: string) {
+    setStartsAt(newStartsAt);
+    if (newStartsAt && duration > 0) {
+      const autoEnd = calculateEndsAt(newStartsAt, duration);
+      if (autoEnd) setEndsAt(autoEnd);
+    }
   }
 
   // Current class options based on active level
@@ -895,7 +913,7 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
                     <button
                       key={preset}
                       type="button"
-                      onClick={() => setDuration(preset)}
+                      onClick={() => handleDurationChange(preset)}
                       className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
                         duration === preset
                           ? "bg-secondary text-on-secondary border-secondary shadow-sm"
@@ -911,7 +929,7 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
                   min={5}
                   max={360}
                   value={duration}
-                  onChange={(e) => setDuration(Number(e.target.value))}
+                  onChange={(e) => handleDurationChange(Number(e.target.value))}
                   className="w-full px-4 py-2.5 rounded-xl bg-surface-container-low text-sm font-semibold border border-outline-variant/30 focus:outline-none focus:ring-2 focus:ring-secondary"
                 />
                 <p className="text-[11px] text-on-surface-variant">
@@ -955,7 +973,7 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
                 <input
                   type="datetime-local"
                   value={startsAt}
-                  onChange={(e) => setStartsAt(e.target.value)}
+                  onChange={(e) => handleStartsAtChange(e.target.value)}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-surface-container-low text-xs sm:text-sm border border-outline-variant/30 focus:outline-none focus:ring-2 focus:ring-secondary"
                 />
                 <p className="text-[11px] text-on-surface-variant mt-1">
@@ -964,9 +982,24 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
               </div>
 
               <div>
-                <label className="block font-label-md text-on-surface-variant mb-1 font-semibold text-xs sm:text-sm">
-                  Batas Akhir Jadwal (Opsional)
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block font-label-md text-on-surface-variant font-semibold text-xs sm:text-sm">
+                    Batas Akhir Jadwal (Opsional)
+                  </label>
+                  {startsAt && duration > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const autoEnd = calculateEndsAt(startsAt, duration);
+                        if (autoEnd) setEndsAt(autoEnd);
+                      }}
+                      className="text-[10px] text-secondary font-semibold hover:underline flex items-center gap-1 bg-secondary-fixed/40 px-2 py-0.5 rounded"
+                      title="Hitung ulang otomatis berdasarkan jadwal mulai + durasi pengerjaan"
+                    >
+                      ⚡ Otomatis ({duration}m)
+                    </button>
+                  )}
+                </div>
                 <input
                   type="datetime-local"
                   value={endsAt}
@@ -974,7 +1007,13 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
                   className="w-full px-3.5 py-2.5 rounded-xl bg-surface-container-low text-xs sm:text-sm border border-outline-variant/30 focus:outline-none focus:ring-2 focus:ring-secondary"
                 />
                 <p className="text-[11px] text-on-surface-variant mt-1">
-                  Pintu masuk ruang ujian ditutup setelah waktu ini berlalu.
+                  {startsAt && duration > 0 ? (
+                    <span className="text-secondary font-medium">
+                      ✓ Otomatis terhitung: Mulai + {duration} menit. Guru tetap dapat mengubahnya bila memerlukan toleransi waktu tambahan.
+                    </span>
+                  ) : (
+                    "Pintu masuk ruang ujian ditutup setelah waktu ini berlalu."
+                  )}
                 </p>
               </div>
 
