@@ -325,6 +325,12 @@ export function ExamRunner({ examId }: { examId?: string }) {
     channelRef.current = channel;
 
     return () => {
+      channel.send({
+        type: "broadcast",
+        event: "student_leave",
+        payload: { sessionId, name: profile.fullName },
+      }).catch(() => {});
+      channel.untrack().catch(() => {});
       channelRef.current = null;
       supabase.removeChannel(channel);
     };

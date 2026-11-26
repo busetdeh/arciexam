@@ -97,7 +97,21 @@ export default function ProctorConsolePage() {
     });
   }, [setProctorLogs]);
 
-  // 3. Realtime Supabase presence + broadcast channel
+  // 3. Heartbeat expiry: remove disconnected or logged out students after 7s of silence
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const now = Date.now();
+      setLiveStudents((prev) => {
+        const active = prev.filter(
+          (s) => s.lastSeen && now - s.lastSeen < 7000
+        );
+        return active.length !== prev.length ? active : prev;
+      });
+    }, 2000);
+    return () => clearInterval(timer);
+  }, []);
+
+  // 4. Realtime Supabase presence + broadcast channel
   useEffect(() => {
     const supabase = createClient();
     const channel = supabase.channel("arci-proctor-live", {
@@ -131,27 +145,68 @@ export default function ProctorConsolePage() {
     channel
       .on("presence", { event: "sync" }, () => {
         const state = channel.presenceState<LiveStudentPresence>();
-        const list: LiveStudentPresence[] = [];
+        const presenceList: LiveStudentPresence[] = [];
         Object.values(state).forEach((entries) => {
-          if (entries && entries[0] && entries[0].sessionId) {
-            list.push(entries[0]);
+          if (
+            entries &&
+            entries[0] &&
+            entries[0].sessionId &&
+            entries[0].sessionId !== "proctor-console"
+          ) {
+            presenceList.push(entries[0]);
           }
         });
-        if (list.length > 0) {
-          setLiveStudents((prev) => {
-            const map = new Map<string, LiveStudentPresence>();
-            prev.forEach((s) => map.set(s.sessionId, s));
-            list.forEach((s) => map.set(s.sessionId, s));
-            return Array.from(map.values());
+
+        const now = Date.now();
+        setLiveStudents((prev) => {
+          const map = new Map<string, LiveStudentPresence>();
+          prev.forEach((s) => {
+            if (s.lastSeen && now - s.lastSeen < 7000) {
+              map.set(s.sessionId, s);
+            }
           });
-          setChatTarget((prev) => prev || list[0].sessionId);
-        }
+          presenceList.forEach((s) => {
+            map.set(s.sessionId, { ...s, lastSeen: s.lastSeen || now });
+          });
+          return Array.from(map.values());
+        });
       })
       .on("presence", { event: "join" }, ({ newPresences }) => {
         const arr = (newPresences ?? []) as unknown as LiveStudentPresence[];
         arr.forEach((stu) => {
-          if (stu && stu.sessionId) handleNewOrUpdatedStudent(stu);
+          if (stu && stu.sessionId && stu.sessionId !== "proctor-console") {
+            handleNewOrUpdatedStudent(stu);
+          }
         });
+      })
+      .on("presence", { event: "leave" }, ({ leftPresences }) => {
+        const leftArr = (leftPresences ?? []) as unknown as LiveStudentPresence[];
+        const leftIds = new Set(
+          leftArr.map((s) => s.sessionId).filter(Boolean)
+        );
+        const leftNames = new Set(
+          leftArr.map((s) => s.name).filter(Boolean)
+        );
+        setLiveStudents((prev) =>
+          prev.filter(
+            (s) => !leftIds.has(s.sessionId) && !leftNames.has(s.name)
+          )
+        );
+      })
+      .on("broadcast", { event: "student_leave" }, ({ payload }) => {
+        if (!payload?.name && !payload?.sessionId) return;
+        setLiveStudents((prev) =>
+          prev.filter(
+            (s) =>
+              s.sessionId !== payload.sessionId && s.name !== payload.name
+          )
+        );
+        const time = new Date().toLocaleTimeString("id-ID", {
+          hour12: false,
+        });
+        addProctorLog(
+          `${time} — [INFO] ${payload.name || "Peserta"} keluar dari ruang ujian.`
+        );
       })
       .on("broadcast", { event: "heartbeat" }, ({ payload }) => {
         if (!payload?.name) return;
