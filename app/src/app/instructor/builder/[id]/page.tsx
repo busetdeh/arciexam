@@ -29,5 +29,5 @@ export default function ExamBuilderByIdPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = use(params);
-  return <ExamBuilderView examId={id} />;
+  return <ExamBuilderView examId={id === "new" ? undefined : id} />;
 }

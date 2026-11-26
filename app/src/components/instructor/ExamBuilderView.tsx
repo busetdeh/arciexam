@@ -593,7 +593,13 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
       <div className="space-y-6">
         {/* Top Header & Fast Actions */}
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-outline-variant/20 pb-4">
-          <div>
+          <div className="space-y-1">
+            <Link
+              href="/instructor/builder"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-secondary hover:text-primary transition-colors pb-1"
+            >
+              ← Kembali ke Daftar Ujian
+            </Link>
             <div className="flex items-center gap-2">
               <h1 className="font-headline-lg text-headline-lg-mobile sm:text-headline-lg text-primary font-bold">
                 Alur Pembuatan Ujian
