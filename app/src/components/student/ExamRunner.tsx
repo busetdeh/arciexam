@@ -301,7 +301,7 @@ export function ExamRunner({ examId }: { examId?: string }) {
       .subscribe(async (status) => {
         if (status === "SUBSCRIBED") {
           setRealtimeStatus("Live Terhubung");
-          await channel.track({
+          const payload = {
             sessionId,
             name: profile.fullName,
             meta: `${exam.id} • ${profile.institution}`,
@@ -312,7 +312,13 @@ export function ExamRunner({ examId }: { examId?: string }) {
             alert: lastAlert,
             paused: pausedByProctor,
             cameraActive,
-          });
+          };
+          await channel.track(payload);
+          channel.send({
+            type: "broadcast",
+            event: "heartbeat",
+            payload,
+          }).catch(() => {});
         }
       });
 
@@ -353,56 +359,96 @@ export function ExamRunner({ examId }: { examId?: string }) {
     cameraActive,
   ]);
 
-  // Periodic lightweight webcam snapshot broadcast (every 4s)
+  // Periodic lightweight webcam snapshot & student heartbeat broadcast (every 3s)
   useEffect(() => {
     const interval = setInterval(() => {
       const ch = channelRef.current;
+      if (!ch || !exam) return;
       const vid = videoRef.current;
-      if (!ch || !vid || !cameraActive || vid.readyState < 2) return;
-      const canvas = document.createElement("canvas");
-      canvas.width = 200;
-      canvas.height = 112;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return;
-      ctx.drawImage(vid, 0, 0, canvas.width, canvas.height);
-      const dataUrl = canvas.toDataURL("image/jpeg", 0.45);
+      let dataUrl: string | undefined = undefined;
+
+      if (vid && cameraActive && vid.readyState >= 2) {
+        try {
+          const canvas = document.createElement("canvas");
+          canvas.width = 200;
+          canvas.height = 112;
+          const ctx = canvas.getContext("2d");
+          if (ctx) {
+            ctx.drawImage(vid, 0, 0, canvas.width, canvas.height);
+            dataUrl = canvas.toDataURL("image/jpeg", 0.45);
+          }
+        } catch {
+          // ignore
+        }
+      }
+
+      // Always broadcast heartbeat to ensure proctor sees student card
       ch.send({
         type: "broadcast",
-        event: "snapshot",
-        payload: { sessionId, image: dataUrl },
+        event: "heartbeat",
+        payload: {
+          sessionId,
+          name: profile.fullName,
+          meta: `${exam.id} • ${profile.institution}`,
+          examTitle: exam.title,
+          answeredCount: Object.keys(answers).length,
+          totalQuestions: exam.questions.length,
+          integrity,
+          alert: lastAlert,
+          paused: pausedByProctor,
+          cameraActive,
+          image: dataUrl,
+        },
       }).catch(() => {});
 
-      // AI Proctoring: camera obstruction / low-luminance detection
-      try {
-        const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-        let totalLum = 0;
-        for (let i = 0; i < pixels.length; i += 16) {
-          totalLum += 0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2];
-        }
-        const avgLum = totalLum / (pixels.length / 16);
-        if (avgLum < 15) {
-          const msg = "Kamera tertutup atau pencahayaan terlalu gelap";
-          setIntegrity((v) => Math.max(0, v - 5));
-          setLastAlert(msg);
-          ch.send({
-            type: "broadcast",
-            event: "anomaly",
-            payload: { sessionId, name: profile.fullName, message: msg },
-          }).catch(() => {});
-          addProctorLogToSupabase({
-            examId: exam?.id,
-            studentId: profile.isDemo ? undefined : profile.id,
-            studentName: profile.fullName,
-            eventType: "ai_alert",
-            message: msg,
-          });
-        }
-      } catch {
-        // ignore canvas pixel access errors
+      if (dataUrl) {
+        ch.send({
+          type: "broadcast",
+          event: "snapshot",
+          payload: { sessionId, image: dataUrl },
+        }).catch(() => {});
       }
-    }, 4000);
+
+      // AI Proctoring: camera obstruction / low-luminance detection
+      if (dataUrl && vid) {
+        try {
+          const canvas = document.createElement("canvas");
+          canvas.width = 100;
+          canvas.height = 56;
+          const ctx = canvas.getContext("2d");
+          if (ctx) {
+            ctx.drawImage(vid, 0, 0, canvas.width, canvas.height);
+            const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+            let totalLum = 0;
+            for (let i = 0; i < pixels.length; i += 16) {
+              totalLum += 0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2];
+            }
+            const avgLum = totalLum / (pixels.length / 16);
+            if (avgLum < 15) {
+              const msg = "Kamera tertutup atau pencahayaan terlalu gelap";
+              setIntegrity((v) => Math.max(0, v - 5));
+              setLastAlert(msg);
+              ch.send({
+                type: "broadcast",
+                event: "anomaly",
+                payload: { sessionId, name: profile.fullName, message: msg },
+              }).catch(() => {});
+              addProctorLogToSupabase({
+                examId: exam?.id,
+                studentId: profile.isDemo ? undefined : profile.id,
+                studentName: profile.fullName,
+                eventType: "ai_alert",
+                message: msg,
+              });
+            }
+          }
+        } catch {
+          // ignore canvas pixel access errors
+        }
+      }
+    }, 3000);
     return () => clearInterval(interval);
-  }, [cameraActive, sessionId, exam?.id, profile.fullName, profile.id, profile.isDemo]);
+  }, [cameraActive, sessionId, exam, answers, integrity, lastAlert, pausedByProctor, profile.fullName, profile.institution, profile.id, profile.isDemo]);
 
   // Tab switch / visibility anomaly detection
   useEffect(() => {
