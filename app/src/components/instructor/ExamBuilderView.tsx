@@ -105,13 +105,9 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
   // Stepper state: 1: Identitas & Kelas, 2: Sesi & Keamanan, 3: Butir Soal, 4: Verifikasi & Terbitkan
   const [currentStep, setCurrentStep] = useState<1 | 2 | 3 | 4>(1);
 
-  const [id, setId] = useState(() => existing?.id ?? "ex-new");
-
-  useEffect(() => {
-    if (!existing?.id && id === "ex-new") {
-      setId(`ex-${Math.floor(400 + Math.random() * 500)}`);
-    }
-  }, [existing?.id, id]);
+  const [id] = useState(
+    () => existing?.id ?? `ex-${Math.floor(400 + Math.random() * 500)}`
+  );
   const [title, setTitle] = useState(
     existing?.title ?? "Ujian Baru — Evaluasi Kompetensi"
   );
@@ -298,16 +294,6 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
     }
   }
 
-  // Reactive effect to keep endsAt synchronized automatically whenever startsAt or duration changes
-  useEffect(() => {
-    if (autoEndsAt && startsAt && duration > 0) {
-      const autoEnd = calculateEndsAt(startsAt, duration);
-      if (autoEnd && autoEnd !== endsAt) {
-        setEndsAt(autoEnd);
-      }
-    }
-  }, [startsAt, duration, autoEndsAt, endsAt]);
-
   // Current class options based on active level
   const classOptions = getClassOptionsForLevel(level);
 
@@ -431,7 +417,7 @@ export function ExamBuilderView({ examId }: { examId?: string }) {
   function duplicateQuestion(q: ExamQuestion) {
     const newQ: ExamQuestion = {
       ...q,
-      id: `Q-${Date.now().toString(36)}`,
+      id: `${q.id}-copy-${questions.length + 1}`,
       prompt: `${q.prompt} (Salinan)`,
       options: q.options.map((opt) => ({ ...opt })),
     };

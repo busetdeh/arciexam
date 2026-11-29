@@ -472,7 +472,7 @@ export async function PATCH(req: NextRequest) {
       );
     }
 
-    let updatedPlan = body.plan_name?.trim();
+    const updatedPlan = body.plan_name?.trim();
     if (updatedPlan) {
       const invNumber = `INV-${new Date().getFullYear()}${String(
         new Date().getMonth() + 1

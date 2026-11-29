@@ -1,7 +1,6 @@
 "use client";
 
 import type { RealtimeChannel } from "@supabase/supabase-js";
-import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { DashboardShell, type NavItem } from "@/components/DashboardShell";
 import { useAuthUser } from "@/hooks/useAuthUser";

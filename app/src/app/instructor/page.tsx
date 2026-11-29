@@ -32,7 +32,6 @@ export default function InstructorDashboardPage() {
 
   useEffect(() => {
     let active = true;
-    setLoadingData(true);
     Promise.all([fetchExamsFromSupabase(), fetchAttemptsFromSupabase()]).then(
       ([remoteExams, remoteAttempts]) => {
         if (!active) return;

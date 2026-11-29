@@ -1,6 +1,6 @@
 "use client";
 
-import { Menu, MenuButton, MenuItem, MenuItems, Transition } from "@headlessui/react";
+import { Menu, MenuButton, MenuItems, Transition } from "@headlessui/react";
 import Link from "next/link";
 import { Fragment } from "react";
 import { DUMMY_ACCOUNTS } from "@/data/dummyAccounts";

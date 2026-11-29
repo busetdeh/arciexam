@@ -7,7 +7,6 @@ import { useState, type ReactNode } from "react";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { MultiAccountSwitcher } from "@/components/MultiAccountSwitcher";
 import { useAuthUser } from "@/hooks/useAuthUser";
-import { useT } from "@/store/i18nStore";
 
 export interface NavItem {
   label: string;
@@ -37,7 +36,6 @@ export function DashboardShell({
   const router = useRouter();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const { profile, signOut } = useAuthUser(userName, userMeta);
-  const { t } = useT();
 
   async function handleLogout() {
     await signOut();
