@@ -49,7 +49,7 @@ export default function StudentLoginPage() {
       );
       if (matchedDummy) {
         setActiveDemoAccount(matchedDummy);
-        router.push(matchedDummy.route);
+        router.push(`${matchedDummy.route}?session=sess-${matchedDummy.id}`);
         return;
       }
 
@@ -104,7 +104,7 @@ export default function StudentLoginPage() {
     }
 
     setLoading(false);
-    clearActiveDemoAccount();
+    clearActiveDemoAccount({ keepTabSession: true });
     router.push("/student");
   }
 
@@ -418,7 +418,7 @@ export default function StudentLoginPage() {
                       setLoginEmail(acc.email);
                       setLoginPassword(acc.password);
                       setActiveDemoAccount(acc);
-                      router.push(acc.route);
+                      router.push(`${acc.route}?session=sess-${acc.id}`);
                     }}
                     className="p-2 rounded-lg bg-surface-container-lowest hover:bg-surface-container text-left border border-outline-variant/30 transition-colors"
                   >

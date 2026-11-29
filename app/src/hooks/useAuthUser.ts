@@ -38,10 +38,10 @@ export function setActiveDemoAccount(account: DummyAccount) {
   }
 }
 
-export function clearActiveDemoAccount() {
+export function clearActiveDemoAccount(options?: { keepTabSession?: boolean }) {
   if (typeof window !== "undefined") {
     localStorage.removeItem(DEMO_STORAGE_KEY);
-    clearTabSession();
+    if (!options?.keepTabSession) clearTabSession();
   }
 }
 

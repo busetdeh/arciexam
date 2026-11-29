@@ -18,6 +18,7 @@ export interface UserSession {
 export const MULTI_SESSIONS_STORAGE_KEY = "arci-multi-sessions-registry";
 export const TAB_SESSION_STORAGE_KEY = "arci-active-tab-session-id";
 export const LEGACY_DEMO_KEY = "arci-active-demo-account";
+export const DEMO_SESSION_COOKIE = "arci-demo-session";
 
 export function getAllSessions(): UserSession[] {
   if (typeof window === "undefined") return [];
@@ -105,6 +106,18 @@ export function addOrUpdateSession(session: UserSession): void {
   const updated: UserSession = { ...session, lastActive: Date.now() };
   saveAllSessions([updated, ...sessions]);
   setTabSessionId(updated.id);
+  // The cookie only lets middleware recognize local demo mode. The selected
+  // account itself remains tab-isolated in sessionStorage.
+  const demoSession = [updated, ...sessions].find((item) => item.isDemo);
+  try {
+    document.cookie = demoSession
+      ? `${DEMO_SESSION_COOKIE}=${encodeURIComponent(
+          demoSession.id
+        )}; path=/; SameSite=Lax`
+      : `${DEMO_SESSION_COOKIE}=; path=/; max-age=0; SameSite=Lax`;
+  } catch {
+    // ignore cookie restrictions
+  }
 }
 
 export function removeSession(sessionId: string): void {
@@ -114,6 +127,13 @@ export function removeSession(sessionId: string): void {
   const currentTab = getTabSessionId();
   if (currentTab === sessionId) {
     clearTabSession();
+  }
+  if (sessions.length === 0) {
+    try {
+      document.cookie = `${DEMO_SESSION_COOKIE}=; path=/; max-age=0; SameSite=Lax`;
+    } catch {
+      // ignore cookie restrictions
+    }
   }
 }
 

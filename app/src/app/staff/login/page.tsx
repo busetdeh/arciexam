@@ -109,7 +109,7 @@ function StaffLoginContent() {
       );
       if (matchedDummy) {
         setActiveDemoAccount(matchedDummy);
-        router.push(matchedDummy.route);
+        router.push(`${matchedDummy.route}?session=sess-${matchedDummy.id}`);
         return;
       }
 
@@ -576,7 +576,7 @@ function StaffLoginContent() {
                         setEmail(acc.email);
                         setPassword(acc.password);
                         setActiveDemoAccount(acc);
-                        router.push(acc.route);
+                        router.push(`${acc.route}?session=sess-${acc.id}`);
                       }}
                       className="p-2.5 rounded-lg bg-surface-container-lowest hover:bg-surface-container text-left border border-outline-variant/30 transition-colors"
                     >
