@@ -140,6 +140,10 @@ export function DashboardShell({
             {profile.isDemo ? userMeta : profile.email}
           </div>
         </div>
+        <div className="flex sm:hidden items-center justify-between px-1 py-1">
+          <span className="text-xs text-on-surface-variant font-medium">Bahasa:</span>
+          <LanguageSwitcher />
+        </div>
         <div className="flex gap-1.5">
           <Link
             href="/"
@@ -193,13 +197,15 @@ export function DashboardShell({
             >
               <span className="material-symbols-outlined text-[20px]">menu</span>
             </button>
-            <span className="font-label-lg text-label-lg text-primary font-bold">
+            <span className="hidden sm:inline-block font-label-lg text-label-lg text-primary font-bold">
               {roleLabel}
             </span>
           </div>
 
           <div className="flex items-center gap-2.5">
-            <LanguageSwitcher />
+            <div className="hidden sm:inline-flex">
+              <LanguageSwitcher />
+            </div>
             <MultiAccountSwitcher loginHref={loginHref} />
           </div>
         </header>
