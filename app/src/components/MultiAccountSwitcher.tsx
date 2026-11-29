@@ -24,10 +24,10 @@ export function MultiAccountSwitcher({ loginHref = "/staff/login" }: MultiAccoun
     <Menu as="div" className="relative inline-block text-left z-50">
       <MenuButton className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-surface-container-low hover:bg-surface-container text-xs font-semibold text-primary transition-colors border border-outline-variant/30 shadow-xs">
         <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-        <span className="max-w-[130px] sm:max-w-[180px] truncate">
+        <span className="max-w-[120px] sm:max-w-[180px] truncate">
           {profile.fullName}
         </span>
-        <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-primary/10 text-primary">
+        <span className="hidden sm:inline-block px-1.5 py-0.2 rounded text-[10px] font-bold bg-primary/10 text-primary">
           {profile.role.replace(" / Mahasiswa", "").replace(" / Dosen", "")}
         </span>
         <span className="material-symbols-outlined text-[16px] text-on-surface-variant">
