@@ -1,5 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { DUMMY_ACCOUNTS } from "@/data/dummyAccounts";
+import { DEMO_SESSION_COOKIE } from "@/lib/multiSession";
 
 const STUDENT_ROUTES = ["/student"];
 const STAFF_ROUTES = ["/instructor", "/proctor", "/admin"];
@@ -52,6 +54,23 @@ export async function middleware(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
+  // Demo accounts are client-side sessions used for local multi-tab testing.
+  // The cookie only acts as a route gate; the active account remains isolated
+  // per tab through sessionStorage and is never trusted for real API auth.
+  const demoSessionParam = request.nextUrl.searchParams.get("session");
+  const demoSessionId =
+    demoSessionParam || request.cookies.get(DEMO_SESSION_COOKIE)?.value;
+  const validDemoSession =
+    Boolean(demoSessionId) &&
+    DUMMY_ACCOUNTS.some((account) => `sess-${account.id}` === demoSessionId);
+
+  if (validDemoSession && demoSessionParam) {
+    response.cookies.set(DEMO_SESSION_COOKIE, demoSessionId!, {
+      path: "/",
+      sameSite: "lax",
+    });
+  }
+
   const isStudentRoute = matchesRoute(pathname, STUDENT_ROUTES);
   const isStaffRoute = matchesRoute(pathname, STAFF_ROUTES);
 
@@ -60,6 +79,9 @@ export async function middleware(request: NextRequest) {
   }
 
   if (!user) {
+    if (validDemoSession) {
+      return response;
+    }
     const loginPath = isStudentRoute ? "/login" : "/staff/login";
     const redirectUrl = new URL(loginPath, request.url);
     redirectUrl.searchParams.set("next", pathname);

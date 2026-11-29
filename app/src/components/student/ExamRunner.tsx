@@ -853,34 +853,41 @@ export function ExamRunner({ examId }: { examId?: string }) {
               </div>
             </div>
 
-            {/* Bottom Nav */}
-            <div className="sticky bottom-3 z-30 bg-surface-container-lowest/95 backdrop-blur-md rounded-xl p-3 sm:p-4 shadow-lg flex flex-wrap items-center justify-between gap-2">
-              <button
-                type="button"
-                disabled={currentIdx <= 0}
-                onClick={() => setCurrentIdx((i) => Math.max(0, i - 1))}
-                className="px-4 py-2 rounded-lg bg-surface-container hover:bg-surface-container-high disabled:opacity-40 text-primary font-label-lg text-xs sm:text-sm"
-              >
-                ← Sebelumnya
-              </button>
+            {/* Bottom Nav: 2 Columns (Prev & Next) + 1 Full Width Column Below (Kumpulkan Ujian) */}
+            <div className="sticky bottom-3 z-30 bg-surface-container-lowest/95 backdrop-blur-md rounded-2xl p-3 sm:p-4 shadow-lg border border-outline-variant/20 space-y-2.5">
+              <div className="grid grid-cols-2 gap-2 sm:gap-3">
+                <button
+                  type="button"
+                  disabled={currentIdx <= 0}
+                  onClick={() => setCurrentIdx((i) => Math.max(0, i - 1))}
+                  className="w-full flex items-center justify-center gap-1 px-4 py-2.5 rounded-xl bg-surface-container hover:bg-surface-container-high disabled:opacity-40 disabled:cursor-not-allowed text-primary font-label-lg text-xs sm:text-sm font-semibold transition-all border border-outline-variant/20 active:scale-[0.99]"
+                >
+                  <span>←</span>
+                  <span>Sebelumnya</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={currentIdx >= exam.questions.length - 1}
+                  onClick={() =>
+                    setCurrentIdx((i) =>
+                      Math.min(exam.questions.length - 1, i + 1)
+                    )
+                  }
+                  className="w-full flex items-center justify-center gap-1 px-4 py-2.5 rounded-xl bg-primary hover:bg-primary-container disabled:opacity-40 disabled:cursor-not-allowed text-on-primary font-label-lg text-xs sm:text-sm font-semibold transition-all shadow-sm active:scale-[0.99]"
+                >
+                  <span>Berikutnya</span>
+                  <span>→</span>
+                </button>
+              </div>
+
               <button
                 type="button"
                 onClick={() => setSubmitModalOpen(true)}
-                className="px-4 py-2 rounded-lg bg-on-tertiary-container text-on-tertiary font-label-lg text-xs sm:text-sm font-bold"
+                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 sm:py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-label-lg text-xs sm:text-sm font-bold shadow-md hover:shadow-lg transition-all active:scale-[0.99]"
               >
-                Kumpulkan Ujian
-              </button>
-              <button
-                type="button"
-                disabled={currentIdx >= exam.questions.length - 1}
-                onClick={() =>
-                  setCurrentIdx((i) =>
-                    Math.min(exam.questions.length - 1, i + 1)
-                  )
-                }
-                className="px-4 py-2 rounded-lg bg-primary hover:bg-primary-container disabled:opacity-40 text-on-primary font-label-lg text-xs sm:text-sm"
-              >
-                Berikutnya →
+                <span className="material-symbols-outlined text-[18px]">check_circle</span>
+                <span>Kumpulkan Ujian</span>
               </button>
             </div>
           </section>
