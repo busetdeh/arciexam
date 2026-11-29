@@ -76,6 +76,19 @@ export function ExamRunner({ examId }: { examId?: string }) {
   const channelRef = useRef<RealtimeChannel | null>(null);
   const questionTimingsRef = useRef<Record<string, number>>({});
 
+  // Auto-dismiss floating notifications (unless exam paused by proctor)
+  useEffect(() => {
+    if (!proctorBanner || pausedByProctor) return;
+    const timer = setTimeout(() => setProctorBanner(null), 10000);
+    return () => clearTimeout(timer);
+  }, [proctorBanner, pausedByProctor]);
+
+  useEffect(() => {
+    if (!lastAlert) return;
+    const timer = setTimeout(() => setLastAlert(null), 8000);
+    return () => clearTimeout(timer);
+  }, [lastAlert]);
+
   // Fetch the latest bank of exams. When an ID is supplied, never render a
   // different fallback exam while the requested exam is being hydrated.
   useEffect(() => {
@@ -701,36 +714,67 @@ export function ExamRunner({ examId }: { examId?: string }) {
         </div>
       </header>
 
-      {/* Main Workspace */}
-      <main className="flex-1 pt-20 sm:pt-24 pb-10 px-3 sm:px-6 max-w-7xl w-full mx-auto space-y-4">
+      {/* Floating Notifications (Attached directly under Nav Header) */}
+      <div className="fixed top-16 sm:top-20 inset-x-0 z-40 px-3 sm:px-6 pt-2 pointer-events-none flex flex-col items-center gap-2">
+        {/* Proctor Notification / Warning Banner */}
         {proctorBanner && (
-          <div className="p-3.5 rounded-xl bg-error-container text-on-error-container flex items-center justify-between gap-3 text-sm font-semibold shadow-sm">
-            <div className="flex items-center gap-2">
-              <span className="material-symbols-outlined text-[20px]">
-                campaign
+          <div className="pointer-events-auto w-full max-w-4xl p-3 sm:p-3.5 rounded-2xl bg-error text-on-error backdrop-blur-md shadow-2xl border border-white/20 flex items-center justify-between gap-3 text-xs sm:text-sm font-semibold transition-all">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="w-8 h-8 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[20px] text-white">
+                  campaign
+                </span>
               </span>
-              <span>{proctorBanner}</span>
+              <span className="truncate sm:whitespace-normal">{proctorBanner}</span>
             </div>
             <button
               type="button"
               onClick={() => setProctorBanner(null)}
-              className="text-xs underline shrink-0"
+              className="px-3 py-1 rounded-lg bg-white/20 hover:bg-white/30 text-white text-xs font-bold transition-colors shrink-0"
             >
               Tutup
             </button>
           </div>
         )}
 
-        {!isClassMatch && !profile.isDemo && (
-          <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-900 text-xs sm:text-sm font-semibold flex items-center gap-2 shadow-sm">
-            <span className="material-symbols-outlined text-[20px] text-amber-700">
-              info
-            </span>
-            <span>
-              Perhatian: Ujian ini dialokasikan khusus untuk <strong>{exam.className || "kelas lain"}</strong>, sedangkan Anda terdaftar di <strong>{profile.institution}</strong>. Pastikan Anda telah mendapat konfirmasi dari guru pengawas.
-            </span>
+        {/* Anomaly / System Alert (Tab switch, VAD noise, camera issue) */}
+        {lastAlert && !proctorBanner && (
+          <div className="pointer-events-auto w-full max-w-4xl p-3 sm:p-3.5 rounded-2xl bg-amber-600 text-white backdrop-blur-md shadow-2xl border border-white/20 flex items-center justify-between gap-3 text-xs sm:text-sm font-semibold transition-all">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="w-8 h-8 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[20px] text-white">
+                  warning
+                </span>
+              </span>
+              <span className="truncate sm:whitespace-normal">{lastAlert}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setLastAlert(null)}
+              className="px-3 py-1 rounded-lg bg-white/20 hover:bg-white/30 text-white text-xs font-bold transition-colors shrink-0"
+            >
+              Tutup
+            </button>
           </div>
         )}
+
+        {/* Class Mismatch Notice if applicable */}
+        {!isClassMatch && !profile.isDemo && (
+          <div className="pointer-events-auto w-full max-w-4xl p-2.5 sm:p-3 rounded-2xl bg-amber-500 text-white backdrop-blur-md shadow-xl border border-white/20 flex items-center justify-between gap-2.5 text-xs font-semibold transition-all">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="material-symbols-outlined text-[18px] shrink-0">
+                info
+              </span>
+              <span>
+                Perhatian: Ujian ini untuk <strong>{exam.className || "kelas lain"}</strong> (Anda terdaftar di {profile.institution}).
+              </span>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Main Workspace */}
+      <main className="flex-1 pt-20 sm:pt-24 pb-10 px-3 sm:px-6 max-w-7xl w-full mx-auto space-y-4">
 
         {(exam.className || exam.subject) && (
           <div className="rounded-xl bg-surface-container-lowest px-4 py-3 shadow-sm border border-outline-variant/20">
