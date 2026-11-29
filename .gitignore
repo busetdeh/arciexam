@@ -12,6 +12,10 @@ out/
 # OS & Editor
 .DS_Store
 *.log
+*.tsbuildinfo
+*.jpeg
+*.jpg
+*.png
 
 # Environment variables
 .env
